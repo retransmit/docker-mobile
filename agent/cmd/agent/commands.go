@@ -34,18 +34,21 @@ func cmdFingerprint(args []string, getenv func(string) string, stdout io.Writer)
 }
 
 // cmdHealthcheck asks the agent on this machine for /healthz. Over TLS it
-// trusts exactly the certificate in the state folder.
+// trusts exactly the certificate in the state folder. It reads where the
+// agent listens and nothing else of the configuration: it runs every few
+// seconds for as long as the agent does, and has no business with the shared
+// token.
 func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	insecure := fs.Bool("insecure-http", false, "the agent serves plain HTTP")
 	if done, err := parseArgs(fs, args, "healthcheck [--insecure-http]", stdout); done || err != nil {
 		return err
 	}
-	cfg, err := config.Load(getenv, *insecure)
+	addr, plain, err := config.Listen(getenv, *insecure)
 	if err != nil {
 		return err
 	}
-	host, port, err := net.SplitHostPort(cfg.ListenAddr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
@@ -54,9 +57,9 @@ func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) stri
 	}
 	scheme := "http"
 	transport := &http.Transport{}
-	if !cfg.InsecureHTTP {
+	if !plain {
 		scheme = "https"
-		transport.TLSClientConfig, err = tlsid.LocalClientConfig(cfg.DataDir)
+		transport.TLSClientConfig, err = tlsid.LocalClientConfig(config.DataDir(getenv))
 		if err != nil {
 			return fmt.Errorf("read the agent's certificate: %w", err)
 		}

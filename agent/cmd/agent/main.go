@@ -40,6 +40,7 @@ Environment:
                         terminates TLS (the same as --insecure-http); 0, false,
                         no, off or not set: no effect; any other value is an error
   AGENT_TOKEN           shared token of older setups (at least 16 characters)
+  AGENT_TOKEN_FILE      file that holds the shared token, in place of AGENT_TOKEN
   DOCKER_HOST           Docker daemon (default unix:///var/run/docker.sock)
 `
 

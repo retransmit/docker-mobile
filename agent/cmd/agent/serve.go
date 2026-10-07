@@ -187,11 +187,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 		logger.Info("serving TLS with the agent's own certificate", "fingerprint", fpDisplay)
 	}
 	if cfg.LegacyToken != "" {
-		logger.Info("AGENT_TOKEN is set: it gives full control to whoever holds it; pairing gives each phone its own revocable token")
+		logger.Info(cfg.LegacyTokenFrom + " is set: it gives full control to whoever holds it; pairing gives each phone its own revocable token")
 		if len(cfg.LegacyToken) < config.WeakLegacyToken {
 			// The length itself stays out of the log: the authentication
 			// takes care that it cannot be learned from outside.
-			logger.Warn("AGENT_TOKEN is short; use at least 32 characters")
+			logger.Warn(cfg.LegacyTokenFrom + " is short; use at least 32 characters")
 		}
 	}
 	if cfg.LegacyToken == "" && len(devices.List()) == 0 {
