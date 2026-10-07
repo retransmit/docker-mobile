@@ -91,6 +91,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 	if err != nil {
 		return err
 	}
+	devices.Log = logger
 
 	var (
 		cert        tls.Certificate
