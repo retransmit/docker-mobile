@@ -137,7 +137,18 @@ func checkExisting(path string, info fs.FileInfo) error {
 	}
 	if othersCanWrite(info) {
 		if e := firstEntry(entries); e != nil {
-			return fmt.Errorf("state folder %s: other users could write to it (mode %04o), so what it holds cannot be trusted (%q is in it): empty the folder, or set AGENT_DATA to one that does not exist yet", path, info.Mode().Perm(), e.Name())
+			advice := "empty the folder, or set AGENT_DATA to one that does not exist yet"
+			if allOwn(entries) && madeByThisUser(path, entries) {
+				// Nothing is in it but what an agent keeps there, and each
+				// file belongs to the user the agent runs as and is closed to
+				// the rest, which a file that someone else put there would
+				// not be. It may well be the agent's own folder, opened up
+				// afterwards by a chmod or by the way a volume is mounted.
+				// Whether anyone else has been in it, only the person who
+				// runs the agent can know.
+				advice += fmt.Sprintf("; if it is this agent's folder and nobody else has had access to it, taking the write permission away is enough: chmod go-w %q", path)
+			}
+			return fmt.Errorf("state folder %s: other users could write to it (mode %04o), so what it holds cannot be trusted (%q is in it): %s", path, info.Mode().Perm(), e.Name(), advice)
 		}
 		return nil
 	}
@@ -204,6 +215,16 @@ func isOwn(e fs.DirEntry) bool {
 		}
 	}
 	return begins(name, probePrefix)
+}
+
+// allOwn reports whether every entry is one the agent keeps in its folder.
+func allOwn(entries []fs.DirEntry) bool {
+	for _, e := range entries {
+		if !isOwn(e) {
+			return false
+		}
+	}
+	return true
 }
 
 // begins reports whether name starts with prefix and goes on after it.

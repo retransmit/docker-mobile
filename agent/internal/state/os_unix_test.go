@@ -5,6 +5,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -125,6 +126,94 @@ func TestOpenTakesAnEmptyFolderThatOthersCouldWriteToAndMakesItPrivate(t *testin
 		}
 		if now := holds(t, path); strings.Join(now, "\n") != strings.Join(held, "\n") {
 			t.Errorf("%v: the folder holds %v afterwards, it held %v", before.Mode(), now, held)
+		}
+	}
+}
+
+func TestTheRefusalOffersChmodOnlyForAFolderThatHoldsNothingButTheAgentsFiles(t *testing.T) {
+	// spoil is done to the folder before it is opened up, and says whether
+	// it could be done at all.
+	type spoil func(t *testing.T, path string) bool
+	writableForItsGroup := func(t *testing.T, path string) bool {
+		if err := os.Chmod(filepath.Join(path, "devices.json"), 0o660); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	ofAnotherUser := func(t *testing.T, path string) bool {
+		// Only root can give a file away. As anyone else this case is left
+		// out; it runs where the tests run as root.
+		return os.Lchown(filepath.Join(path, "devices.json"), 12345, -1) == nil
+	}
+	aLink := func(t *testing.T, path string) bool {
+		if err := os.Remove(filepath.Join(path, "tls.crt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("devices.json", filepath.Join(path, "tls.crt")); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	for _, c := range []struct {
+		holds []string
+		spoil spoil
+		chmod bool
+	}{
+		{[]string{"devices.json"}, nil, true},
+		{[]string{"devices.json", "tls.key", "tls.crt", "agent.lock"}, nil, true},
+		{[]string{"devices.json", "lost+found/"}, nil, true},
+		{[]string{"notes.txt"}, nil, false},
+		{[]string{"devices.json", "notes.txt"}, nil, false},
+		// The right names are not enough: a file that someone else made, or
+		// could have changed, is not the agent's.
+		{[]string{"devices.json", "tls.key"}, writableForItsGroup, false},
+		{[]string{"devices.json", "tls.key"}, ofAnotherUser, false},
+		{[]string{"devices.json", "tls.crt"}, aLink, false},
+	} {
+		path := folderWith(t, c.holds...)
+		for _, name := range c.holds {
+			if !strings.HasSuffix(name, "/") {
+				// As the agent leaves its files, whatever the umask of the
+				// test made of them.
+				if err := os.Chmod(filepath.Join(path, name), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if c.spoil != nil && !c.spoil(t, path) {
+			continue
+		}
+		// What a volume mounted for a group looks like: the group may write,
+		// and new files take its group.
+		if err := os.Chmod(path, 0o770|os.ModeSetgid); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Open(path)
+		if err == nil {
+			t.Errorf("holding %v: a folder that its group could write to was accepted", c.holds)
+			continue
+		}
+		hint := "chmod go-w " + strconv.Quote(path)
+		if got := strings.Contains(err.Error(), hint); got != c.chmod {
+			t.Errorf("holding %v: the error offers chmod: %v, want %v: %v", c.holds, got, c.chmod, err)
+		}
+		for _, want := range []string{"other users could write", "empty the folder", "AGENT_DATA"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("holding %v: the error does not say %q: %v", c.holds, want, err)
+			}
+		}
+		if strings.Contains(err.Error(), "\n") {
+			t.Errorf("holding %v: the error is more than one line: %q", c.holds, err)
+		}
+		// Doing what the error offers is enough.
+		if !c.chmod {
+			continue
+		}
+		if err := os.Chmod(path, 0o750|os.ModeSetgid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path); err != nil {
+			t.Errorf("holding %v: refused after chmod go-w: %v", c.holds, err)
 		}
 	}
 }
