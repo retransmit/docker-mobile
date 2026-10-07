@@ -194,19 +194,30 @@ func readTokenFile(path string) (string, error) {
 	return token, nil
 }
 
-// tokenFileError puts the name of the setting in front of an error of the
-// file system. For a file the agent may not read it also says what helps: an
-// agent that was given none of root's privileges, as in the Compose files,
-// reads a file only if the file's own permissions let its user.
+// tokenFileError names the setting in an error of the file system.
+//
+// The path is repeated only where the system found something on the way to
+// it. A value that leads nowhere may be the token itself, put where the path
+// belongs: one that happens to begin with a slash passes for a full path,
+// and the error ends up in a log. Of such a value only what the system said
+// about it is given.
+//
+// For a file the agent may not read the error also says what helps: an agent
+// that was given none of root's privileges, as in the Compose files, gets at
+// a file only if the permissions on the way let its user.
 func tokenFileError(err error) error {
-	if errors.Is(err, fs.ErrPermission) {
+	var at *fs.PathError
+	switch {
+	case errors.Is(err, fs.ErrPermission):
 		who := "the user the agent runs as"
 		if id := os.Geteuid(); id >= 0 {
 			who += fmt.Sprintf(" (id %d)", id)
 		}
-		return fmt.Errorf("AGENT_TOKEN_FILE: %w: %s must be let in by the file's own permissions; give the file to that user with chown rather than open it to everyone", err, who)
+		return fmt.Errorf("AGENT_TOKEN_FILE: %w: %s must be let in by the permissions of the file and of the folders it lies in; give the file to that user with chown rather than open it to everyone", err, who)
+	case errors.As(err, &at):
+		return fmt.Errorf("AGENT_TOKEN_FILE names a file that cannot be used: %v", at.Err)
 	}
-	return fmt.Errorf("AGENT_TOKEN_FILE: %w", err)
+	return errors.New("AGENT_TOKEN_FILE names a file that cannot be used")
 }
 
 // checkLegacyToken refuses a shared token that is too short, that could not

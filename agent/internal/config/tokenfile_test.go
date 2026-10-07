@@ -72,10 +72,14 @@ func TestATokenFileThatCannotBeUsedStopsTheAgent(t *testing.T) {
 	folder := t.TempDir()
 	utf16 := "\xFF\xFE" + strings.Join(strings.Split(token, ""), "\x00") + "\x00\r\x00\n\x00"
 	for name, c := range map[string]struct{ path, want string }{
-		"a file that is not there":         {missing, "not-there"},
-		"a folder":                         {folder, "is not a file"},
-		"the token itself in the setting":  {token, "must be the full path"},
-		"a path that is not a full one":    {"sEcReT/shared", "must be the full path"},
+		"a file that is not there":        {missing, "names a file that cannot be used"},
+		"a folder":                        {folder, "is not a file"},
+		"the token itself in the setting": {token, "must be the full path"},
+		"a path that is not a full one":   {"sEcReT/shared", "must be the full path"},
+		// A token can begin with a slash, and then passes for a full path
+		// where a slash begins one. Whichever error it gets, it is not in it.
+		"a token that begins with a slash": {"/" + token, ""},
+		"one with more slashes in it":      {"/sEcReT/0123456789/abcdef", ""},
 		"an empty file":                    {tokenFile(t, ""), "is empty"},
 		"a file with a line ending only":   {tokenFile(t, "\r\n"), "is empty"},
 		"a file far too large for a token": {tokenFile(t, strings.Repeat("sEcReT", 1000)), "larger than 4096 bytes"},
@@ -101,6 +105,11 @@ func TestATokenFileThatCannotBeUsedStopsTheAgent(t *testing.T) {
 			t.Errorf("%s: the error is more than one line: %q", name, err)
 		}
 	}
+	// The path of a file that is not there is not repeated either: nothing
+	// tells it from a token.
+	if _, err := Load(env("AGENT_TOKEN_FILE", missing), false); err == nil || strings.Contains(err.Error(), "not-there") {
+		t.Errorf("a file that is not there: err = %v, want one without the value of the setting", err)
+	}
 }
 
 func TestATokenFileTheAgentMayNotReadSaysWhatHelps(t *testing.T) {
@@ -114,7 +123,7 @@ func TestATokenFileTheAgentMayNotReadSaysWhatHelps(t *testing.T) {
 		// on Windows.
 		t.Skip("this user reads the file although it is closed to everyone")
 	}
-	for _, want := range []string{"AGENT_TOKEN_FILE", path, "the file's own permissions", "chown"} {
+	for _, want := range []string{"AGENT_TOKEN_FILE", path, "the permissions of the file and of the folders it lies in", "chown"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not say %q: %v", want, err)
 		}

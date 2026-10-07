@@ -54,7 +54,7 @@ func TestTheHealthCheckDoesNotReadTheTokenFile(t *testing.T) {
 
 func TestATokenFileThatIsMissingStopsTheAgentWithOneLine(t *testing.T) {
 	runCommandCases(t, []commandCase{
-		{name: "a token file that is not there", env: []string{"AGENT_TOKEN_FILE", filepath.Join(t.TempDir(), "not-there")}, code: 1, inStderr: "docker-mobile-agent: AGENT_TOKEN_FILE: "},
+		{name: "a token file that is not there", env: []string{"AGENT_TOKEN_FILE", filepath.Join(t.TempDir(), "not-there")}, code: 1, inStderr: "docker-mobile-agent: AGENT_TOKEN_FILE names a file that cannot be used: "},
 		{name: "the token itself where the file belongs", env: []string{"AGENT_TOKEN_FILE", shared}, code: 1,
 			stderrIs: "docker-mobile-agent: AGENT_TOKEN_FILE must be the full path of the file that holds the token; if it holds the token itself, put that into a file and name the file here\n"},
 		{name: "both token settings", env: []string{"AGENT_TOKEN", shared, "AGENT_TOKEN_FILE", "anything"}, code: 1,
