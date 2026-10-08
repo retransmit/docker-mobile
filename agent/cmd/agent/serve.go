@@ -150,6 +150,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 	if !cfg.InsecureHTTP {
 		ln = tls.NewListener(ln, tlsid.ServerConfig(cert))
 	}
+	// The health check asks the agent where it listens and how. This is set
+	// before the admin server is started.
+	adminServer.Listening = admin.Listening{Addr: ln.Addr().String(), TLS: !cfg.InsecureHTTP}
 
 	// What net/http has to report, such as the panic of a handler or an
 	// accept that fails, goes to the agent's log. The logger adds nothing in

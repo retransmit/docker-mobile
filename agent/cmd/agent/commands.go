@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/retransmit/docker-mobile/agent/internal/admin"
 	"github.com/retransmit/docker-mobile/agent/internal/config"
 	"github.com/retransmit/docker-mobile/agent/internal/tlsid"
 )
@@ -33,20 +34,41 @@ func cmdFingerprint(args []string, getenv func(string) string, stdout io.Writer)
 	return nil
 }
 
-// cmdHealthcheck asks the agent on this machine for /healthz. Over TLS it
-// trusts exactly the certificate in the state folder. It reads where the
-// agent listens and nothing else of the configuration: it runs every few
-// seconds for as long as the agent does, and has no business with the shared
-// token.
+// cmdHealthcheck asks the agent on this machine for /healthz.
+//
+// Where the agent listens, and whether over TLS, it asks the agent itself,
+// through the admin socket in the state folder. So an agent that was started
+// with --insecure-http, or on another address, is found by a check that was
+// told nothing, which is the check the image runs. Only where that socket is
+// out of reach for the user who runs the check does what the check was told
+// decide: its own flag, AGENT_LISTEN and AGENT_INSECURE_HTTP.
+//
+// Over TLS it trusts exactly the certificate in the state folder. It reads
+// nothing else of the configuration: it runs every few seconds for as long
+// as the agent does, and has no business with the shared token.
 func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	insecure := fs.Bool("insecure-http", false, "the agent serves plain HTTP")
 	if done, err := parseArgs(fs, args, "healthcheck [--insecure-http]", stdout); done || err != nil {
 		return err
 	}
-	addr, plain, err := config.Listen(getenv, *insecure)
-	if err != nil {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	dataDir := config.DataDir(getenv)
+	var (
+		addr  string
+		plain bool
+	)
+	at, err := admin.NewClient(dataDir).Listening(ctx)
+	switch {
+	case err == nil:
+		addr, plain = at.Addr, !at.TLS
+	case errors.Is(err, admin.ErrNotRunning):
 		return err
+	default:
+		if addr, plain, err = config.Listen(getenv, *insecure); err != nil {
+			return err
+		}
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -59,13 +81,11 @@ func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) stri
 	transport := &http.Transport{}
 	if !plain {
 		scheme = "https"
-		transport.TLSClientConfig, err = tlsid.LocalClientConfig(config.DataDir(getenv))
+		transport.TLSClientConfig, err = tlsid.LocalClientConfig(dataDir)
 		if err != nil {
 			return fmt.Errorf("read the agent's certificate: %w", err)
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+net.JoinHostPort(host, port)+"/healthz", nil)
 	if err != nil {
 		return err
