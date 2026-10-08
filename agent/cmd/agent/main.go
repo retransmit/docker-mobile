@@ -12,8 +12,16 @@ import (
 	"strings"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
-var version = "dev"
+// version, commit and built are set at build time, with
+// -ldflags "-X main.version=... -X main.commit=... -X main.built=...".
+// A build that sets none of them, such as go build in a checkout, is version
+// "dev" and takes the commit and its time from what the Go tool recorded
+// about the checkout.
+var (
+	version = "dev"
+	commit  string
+	built   string
+)
 
 const usage = `docker-mobile-agent - lets the docker-mobile app control this Docker host
 

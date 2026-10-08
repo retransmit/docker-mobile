@@ -89,20 +89,30 @@ func cmdVersion(args []string, stdout io.Writer) error {
 	return nil
 }
 
+// versionLine is what the version command prints. The commit and the build
+// time are the ones stamped in at build time; a build without them shows
+// what the Go tool recorded about the checkout, and "unknown" when it
+// recorded nothing, as in a build from a source archive.
 func versionLine() string {
-	commit, built := "unknown", "unknown"
+	c, b := commit, built
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				commit = s.Value
-				if len(commit) > 12 {
-					commit = commit[:12]
-				}
-			case "vcs.time":
-				built = s.Value
+			switch {
+			case s.Key == "vcs.revision" && c == "":
+				c = s.Value
+			case s.Key == "vcs.time" && b == "":
+				b = s.Value
 			}
 		}
 	}
-	return fmt.Sprintf("docker-mobile-agent %s (commit %s, built %s, %s)", version, commit, built, runtime.Version())
+	if len(c) > 12 {
+		c = c[:12]
+	}
+	if c == "" {
+		c = "unknown"
+	}
+	if b == "" {
+		b = "unknown"
+	}
+	return fmt.Sprintf("docker-mobile-agent %s (commit %s, built %s, %s)", version, c, b, runtime.Version())
 }
