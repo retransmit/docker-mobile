@@ -13,8 +13,9 @@
 #   UNIT_DIR  where the unit goes (default /etc/systemd/system)
 #   PORT      port on 127.0.0.1 the agent listens on (default 18463)
 #
-# Needs systemd, curl and openssl. With a Docker daemon on
-# /var/run/docker.sock it also asks the daemon through the agent.
+# Needs systemd with its systemd-analyze and journalctl, nsenter, curl and
+# openssl. With a Docker daemon on /var/run/docker.sock it also asks the
+# daemon through the agent.
 set -euo pipefail
 
 BINARY="${1:?usage: unit-test.sh BINARY}"
@@ -33,6 +34,11 @@ FAILED=0
 
 [ "$(id -u)" = "0" ] || { echo "run this as root"; exit 2; }
 [ -d /run/systemd/system ] || { echo "systemd does not run on this machine"; exit 2; }
+# A tool that is not there would let a check pass that looks for what the
+# tool did not say.
+for tool in systemctl systemd-analyze journalctl nsenter curl openssl; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not on this machine"; exit 2; }
+done
 for f in "$BIN" "$UNIT" "$DROPIN" "$STATE" "$SECRET"; do
   if [ -e "$f" ]; then
     echo "$f exists: an agent is installed here, and this test would replace and remove it"
@@ -93,6 +99,9 @@ systemctl daemon-reload
 echo "== the unit"
 verify="$(systemd-analyze verify "$UNIT" 2>&1 || true)"
 lacks "systemd finds nothing wrong with it" "$verify" "$NAME.service"
+# What the journal holds of this run and of no earlier one is asked for by
+# the time the service is started.
+since="$(date +%s)"
 systemctl start "$NAME" || true
 check "the service starts and answers" answers
 check "it is active" test "$(systemctl is-active "$NAME" 2>/dev/null || true)" = "active"
@@ -108,9 +117,10 @@ if [ -S /var/run/docker.sock ] && curl -s --max-time 5 --unix-socket /var/run/do
 else
   echo "skip  no Docker daemon on /var/run/docker.sock: the way to the daemon is not tested"
   check "the shared token is accepted" \
-    test "$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://127.0.0.1:$PORT/agent/v1/whoami")" != "401"
+    test "$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://127.0.0.1:$PORT/agent/v1/whoami")" = "200"
 fi
-journal="$(journalctl -u "$NAME" --no-pager -n 100 2>&1 || true)"
+journalctl --sync >/dev/null 2>&1 || true
+journal="$(journalctl -u "$NAME" --since "@$since" --no-pager 2>&1 || true)"
 has "the journal has the agent's start" "$journal" 'docker-mobile-agent started'
 lacks "the token is not in the journal" "$journal" "$token"
 
@@ -125,29 +135,32 @@ has "its system calls are filtered" "$status" $'Seccomp:\t2'
 theirs="$(readlink "/proc/$pid/ns/mnt" 2>/dev/null || true)"
 if [ -n "$theirs" ] && [ "$theirs" != "$(readlink /proc/1/ns/mnt)" ]; then ok "it has a view of the file system of its own"; else fail "it has a view of the file system of its own"; fi
 # In that view the system is read-only: not even root, coming in from
-# outside with every privilege, can make a file in /etc there.
+# outside with every privilege, can make a file in /etc there. That it is
+# the file system that says no, and not the way in, is in what touch says.
 probe=/etc/docker-mobile-agent-test-probe
-if [ -z "$theirs" ] || ! command -v nsenter >/dev/null 2>&1; then
-  fail "the system is read-only for it (no process to look at, or no nsenter)"
-elif nsenter -t "$pid" -m touch "$probe" 2>/dev/null; then
+if [ -z "$theirs" ]; then
+  fail "the system is read-only for it (no process to look at)"
+elif tried="$(LC_ALL=C nsenter -t "$pid" -m touch "$probe" 2>&1)"; then
   fail "the system is read-only for it"
   rm -f "$probe"
 else
-  ok "the system is read-only for it"
+  has "the system is read-only for it" "$tried" 'Read-only file system'
 fi
 
 echo "== across a restart"
 systemctl restart "$NAME" || true
 check "it answers again after a restart" answers
-if [ "$(agent fingerprint 2>&1 || true)" = "$shown" ]; then ok "with the same key"; else fail "with the same key"; fi
+# The same key, and a key at all: two failures that read alike are not it.
+again="$(agent fingerprint 2>&1 || true)"
+if [[ "$shown" == SHA256:* ]] && [ "$again" = "$shown" ]; then ok "with the same key"; else fail "with the same key (first: $shown, then: $again)"; fi
 systemctl stop "$NAME" || true
 has "it stops cleanly" "$(systemctl show "$NAME" -p Result -p ExecMainStatus 2>&1 | tr '\n' ' ')" 'Result=success ExecMainStatus=0'
 
 echo
 echo "exposure of the service as systemd rates it, 0 to 10, lower is better: $(systemd-analyze security "$NAME" 2>/dev/null | sed -n 's/.*Overall exposure level[^:]*: *\([0-9.]*\).*/\1/p')"
 if [ "$FAILED" -gt 0 ]; then
-  echo "$FAILED check(s) failed. The journal:"
-  journalctl -u "$NAME" --no-pager -n 40 2>&1 || true
+  echo "$FAILED check(s) failed. The journal of this run:"
+  journalctl -u "$NAME" --since "@$since" --no-pager -n 40 2>&1 || true
   exit 1
 fi
 echo "all checks passed"
