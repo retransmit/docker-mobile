@@ -47,7 +47,11 @@ var ownFiles = []string{
 // may hold depends on who could write to it:
 //
 //   - Neither its group nor others could: it may hold the agent's own files
-//     (see isOwn) and nothing else.
+//     and nothing else. A file is the agent's own by its name (see isOwn) and
+//     by what the system says about it (see checkEntries): it belongs to the
+//     agent's user, is no link, and cannot be written by anyone else. The
+//     folder may have been open to others before, and what they left in it
+//     under one of the agent's names is not taken for the agent's.
 //   - Its group or others could: whatever is in it, someone else may have put
 //     there, a device list or a key included. It must be empty, a folder
 //     named lost+found aside. It is then made private and looked at again,
@@ -138,15 +142,8 @@ func checkExisting(path string, info fs.FileInfo) error {
 	if othersCanWrite(info) {
 		if e := firstEntry(entries); e != nil {
 			advice := "empty the folder, or set AGENT_DATA to one that does not exist yet"
-			if allOwn(entries) && madeByThisUser(path, entries) {
-				// Nothing is in it but what an agent keeps there, and each
-				// file belongs to the user the agent runs as and is closed to
-				// the rest, which a file that someone else put there would
-				// not be. It may well be the agent's own folder, opened up
-				// afterwards by a chmod or by the way a volume is mounted.
-				// Whether anyone else has been in it, only the person who
-				// runs the agent can know.
-				advice += fmt.Sprintf("; if it is this agent's folder and nobody else has had access to it, taking the write permission away is enough: chmod go-w %q", path)
+			if hint := closeHint(path, info, entries); hint != "" {
+				advice += "; " + hint
 			}
 			return fmt.Errorf("state folder %s: other users could write to it (mode %04o), so what it holds cannot be trusted (%q is in it): %s", path, info.Mode().Perm(), e.Name(), advice)
 		}
@@ -157,7 +154,42 @@ func checkExisting(path string, info fs.FileInfo) error {
 			return fmt.Errorf("state folder %s holds other files (%q is one): the agent needs a folder of its own, set AGENT_DATA to one that is empty or does not exist yet", path, e.Name())
 		}
 	}
-	return nil
+	// The names are the agent's. Whether the files are is asked of the
+	// system, at every start: nobody else can write to the folder now, and
+	// nothing says that it was always so.
+	return checkEntries(path, entries)
+}
+
+// closeHint returns the words that offer to take the write permission away
+// from a folder that others could write to, or nothing where they must not
+// be offered.
+//
+// They are offered only for a folder that would be taken as it is once it is
+// closed: every entry has one of the agent's names and passes checkEntries.
+// Should that change before the folder is closed, the next start refuses it
+// for what is in it then, because the same checks are made there. They show
+// that nobody else made what is in the folder. They cannot show that nobody
+// moved or removed something in it: an older device list of the agent's own
+// that is put back under its name looks like the list. Whether that could
+// have happened only the person who runs the agent can judge, so the words
+// say who could have done it.
+//
+// The command is one to paste into a shell as root: the path is made a full
+// one and quoted for a shell.
+func closeHint(path string, info fs.FileInfo, entries []fs.DirEntry) string {
+	if !allOwn(entries) || checkEntries(path, entries) != nil {
+		return ""
+	}
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("if you are sure that nobody who could (%s) has put or moved anything in it, taking the write permission away is enough: chmod go-w %s", whoCouldWrite(info), shellQuote(full))
+}
+
+// shellQuote writes s the way a shell reads as one word, whatever is in it.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // checkStillEmpty looks a second time at a folder that others could write

@@ -100,6 +100,9 @@ func TestAClockSetBackDoesNotStretchTheWaitAfterAFailedWrite(t *testing.T) {
 	}
 	c.advance(2 * time.Minute)
 	s.Authenticate(token) // fails, and is not tried again for a minute
+	if s.lastSeenFailed.IsZero() {
+		t.Fatal("the write worked although the folder is gone: nothing is tested here")
+	}
 	if err := os.Mkdir(d.Path(""), 0o700); err != nil {
 		t.Fatal(err)
 	}
