@@ -1,0 +1,69 @@
+# The docker-mobile agent as a service of systemd.
+#
+# Install, as root:
+#   install -m 0755 docker-mobile-agent /usr/local/bin/docker-mobile-agent
+#   install -m 0644 docker-mobile-agent.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now docker-mobile-agent
+# Pair a phone, as root:
+#   docker-mobile-agent pair
+#
+# Pairing needs an app that can pair. The app up to 1.0.1 cannot; the guide
+# says how to set the agent up for it.
+
+[Unit]
+Description=docker-mobile agent
+Documentation=https://github.com/retransmit/docker-mobile
+After=network-online.target docker.service
+Wants=network-online.target
+# An agent that cannot start, because of a setting for instance, is given up
+# after five tries. Its status and the journal then say why.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/local/bin/docker-mobile-agent serve
+Restart=on-failure
+RestartSec=5
+
+# Settings go into a drop-in (systemctl edit docker-mobile-agent, and then
+# systemctl restart docker-mobile-agent), such as:
+#   [Service]
+#   Environment=AGENT_ADVERTISE=my-server.lan
+#   Environment="AGENT_NAME=My server"
+# docker-mobile-agent help lists them all.
+
+# The agent's key, certificate and paired phones: /var/lib/docker-mobile-agent,
+# made by systemd for root alone.
+StateDirectory=docker-mobile-agent
+StateDirectoryMode=0700
+UMask=0077
+
+# The agent runs as root, because that is who may use the Docker socket, and
+# is given nothing else of root's: no capabilities, the system read-only, no
+# home folders, no devices.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -12,6 +12,7 @@ secrets/
 .env.*
 *credentials*
 *.token
+agent_token
 # Exception: committed TLS test fixtures (self-signed, non-secret) so CI without
 # openssl can run the transport tests.
 !app/test/fixtures/client-cert.pem
