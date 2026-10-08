@@ -39,9 +39,15 @@ func cmdFingerprint(args []string, getenv func(string) string, stdout io.Writer)
 // Where the agent listens, and whether over TLS, it asks the agent itself,
 // through the admin socket in the state folder. So an agent that was started
 // with --insecure-http, or on another address, is found by a check that was
-// told nothing, which is the check the image runs. Only where that socket is
-// out of reach for the user who runs the check does what the check was told
-// decide: its own flag, AGENT_LISTEN and AGENT_INSECURE_HTTP.
+// told nothing, which is the check the image runs. Where no agent holds the
+// folder, the check says so.
+//
+// Where the agent cannot be asked, what the check itself was told decides:
+// its own flag, AGENT_LISTEN and AGENT_INSECURE_HTTP. That is so when the
+// socket is out of reach for the user who runs the check, when the agent is
+// one from before it knew the question, and when no answer comes that can
+// be read. A check that fails on that way says as well why the agent could
+// not be asked: it is often the better hint.
 //
 // Over TLS it trusts exactly the certificate in the state folder. It reads
 // nothing else of the configuration: it runs every few seconds for as long
@@ -55,21 +61,26 @@ func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) stri
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	dataDir := config.DataDir(getenv)
-	var (
-		addr  string
-		plain bool
-	)
-	at, err := admin.NewClient(dataDir).Listening(ctx)
-	switch {
-	case err == nil:
-		addr, plain = at.Addr, !at.TLS
-	case errors.Is(err, admin.ErrNotRunning):
-		return err
-	default:
-		if addr, plain, err = config.Listen(getenv, *insecure); err != nil {
-			return err
-		}
+	at, notAsked := admin.NewClient(dataDir).Listening(ctx)
+	if notAsked == nil {
+		return askHealth(ctx, dataDir, at.Addr, !at.TLS)
 	}
+	if errors.Is(notAsked, admin.ErrNotRunning) {
+		return notAsked
+	}
+	addr, plain, err := config.Listen(getenv, *insecure)
+	if err == nil {
+		err = askHealth(ctx, dataDir, addr, plain)
+	}
+	if err != nil {
+		return fmt.Errorf("%w (and the agent could not be asked where it listens: %v)", err, notAsked)
+	}
+	return nil
+}
+
+// askHealth asks the agent that listens on addr for /healthz: over plain
+// HTTP, or over TLS with exactly the certificate in the state folder.
+func askHealth(ctx context.Context, dataDir, addr string, plain bool) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
