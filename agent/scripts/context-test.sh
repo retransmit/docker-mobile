@@ -35,7 +35,12 @@ put agent/.agent-data/tls.key agent/.agent-data/devices.json \
     agent/internal/state/tls.key agent/internal/state/tls.crt agent/internal/state/devices.json \
     agent/internal/state/.tls.key.123456 agent/internal/state/.tls.crt.123456 \
     agent/internal/state/.devices.json.123456 \
+    agent/.agent-data/admin.sock agent/internal/state/admin.sock agent/internal/state/agent.lock \
     agent/.env agent/cmd/agent/.env.production \
+    agent/server.key agent/deploy/proxy.crt agent/deploy/proxy.cer agent/deploy/chain.pem \
+    agent/deploy/store.p12 agent/deploy/store.pfx agent/upload.jks agent/debug.keystore \
+    agent/deploy/registry.token agent/aws-credentials.json agent/deploy/secrets/password \
+    agent/vendor/modules.txt agent/vendor/golang.org/x/sys/unix/zerrors_linux.go \
     agent/agent.exe agent/bin/docker-mobile-agent agent/dist/SHA256SUMS \
     app/lib/main.dart app/android/key.properties docs/notes.md \
     README.md SECURITY.md .github/workflows/ci.yml

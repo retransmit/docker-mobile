@@ -14,23 +14,29 @@ ARG GO_VERSION=1.27.1
 # The build runs on the machine's own architecture and cross-compiles, so an
 # image for another architecture needs no emulation.
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS build
+WORKDIR /src
+COPY agent/go.mod agent/go.sum ./
+RUN go mod download
+# What differs from one build to the next is named after the download, so
+# that another commit, or another architecture, does not fetch the modules
+# again.
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILT=unknown
-WORKDIR /src
-COPY agent/go.mod agent/go.sum ./
-RUN go mod download
 COPY agent/ ./
 # /rootfs is the whole file system of the image. The state folder is made
 # here with the owner and mode the agent asks for, so that a new volume
-# mounted over it starts out that way.
+# mounted over it starts out that way. The folder of the licences is made
+# here as well: one that COPY makes would get the mode of the files, and
+# could not be entered.
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
       go build -trimpath -buildvcs=false \
         -ldflags "-s -w -X 'main.version=${VERSION}' -X 'main.commit=${COMMIT}' -X 'main.built=${BUILT}'" \
         -o /rootfs/usr/local/bin/docker-mobile-agent ./cmd/agent \
- && mkdir -m 0700 /rootfs/data
+ && mkdir -m 0700 /rootfs/data \
+ && mkdir -p -m 0755 /rootfs/usr/share/licenses/docker-mobile-agent
 COPY --chmod=0644 LICENSE agent/THIRD_PARTY_NOTICES /rootfs/usr/share/licenses/docker-mobile-agent/
 
 FROM scratch
@@ -49,10 +55,10 @@ COPY --from=build /rootfs/ /
 ENV AGENT_DATA=/data
 VOLUME /data
 EXPOSE 8443
-# The check asks the agent on its own port and follows AGENT_LISTEN and
-# AGENT_INSECURE_HTTP, so it holds for plain HTTP as well when that is set
-# through the environment. Docker before 25 does not know the start interval
-# and takes the first half minute to call the container healthy.
+# The check asks the agent itself where it listens and whether over TLS, so
+# it holds however the agent was started: on another port, or over plain
+# HTTP. Docker before 25 does not know the start interval and takes the
+# first half minute to call the container healthy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --start-interval=2s --retries=3 \
   CMD ["/usr/local/bin/docker-mobile-agent", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/docker-mobile-agent"]
