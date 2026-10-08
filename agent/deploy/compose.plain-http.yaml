@@ -57,5 +57,7 @@ volumes:
   data:
     # The same volume wherever this file lies, and the one the docker run
     # command of the guide uses: a new one would be a new agent to every
-    # paired phone.
+    # paired phone. Where the volume is there already, from docker run or
+    # from this file in another folder, Compose warns that it did not make
+    # it, and uses it.
     name: docker-mobile-agent

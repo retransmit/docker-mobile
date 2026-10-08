@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests the systemd unit in agent/deploy on this machine, with a binary of
-# the agent: installs both, starts the service, asks it a few things, looks
-# at what the service is allowed to do, and removes everything again.
+# the agent: installs both, enables and starts the service, asks it a few
+# things, looks at what the service is allowed to do, and removes everything
+# again.
 #
 # It changes the system. It is meant for a machine that is thrown away
 # afterwards, such as a CI runner, and it refuses to run where an agent is
@@ -48,6 +49,7 @@ done
 
 cleanup() {
   systemctl stop "$NAME" >/dev/null 2>&1 || true
+  systemctl disable --runtime "$NAME" >/dev/null 2>&1 || true
   systemctl reset-failed "$NAME" >/dev/null 2>&1 || true
   systemctl clean --what=state "$NAME" >/dev/null 2>&1 || rm -rf "$STATE"
   rm -f "$UNIT" "$DROPIN/test.conf" "$BIN"
@@ -69,9 +71,15 @@ has() {
 lacks() {
   if grep -qF -- "$3" <<<"$2"; then fail "$1 (found: $3)"; else ok "$1"; fi
 }
-# The commands of the agent, told nothing: they find the service through
-# its state folder, and the health check asks it there where it listens.
-agent() { "$BIN" "$@"; }
+# keeps DESCRIPTION TEXT SECRET: the text must not contain the secret. What
+# was found is not printed: it is the secret.
+keeps() {
+  if grep -qF -- "$3" <<<"$2"; then fail "$1"; else ok "$1"; fi
+}
+# The commands of the agent, told nothing, not even by the environment of
+# whoever runs this test: they find the service through its state folder,
+# and the health check asks it there where it listens.
+agent() { env -i "$BIN" "$@"; }
 # answers: waits until the agent answers its health check.
 answers() {
   for _ in $(seq 1 30); do
@@ -97,14 +105,25 @@ EOF
 systemctl daemon-reload
 
 echo "== the unit"
-verify="$(systemd-analyze verify "$UNIT" 2>&1 || true)"
-lacks "systemd finds nothing wrong with it" "$verify" "$NAME.service"
+# The status of the tool counts for this unit alone, not for what systemd
+# finds in the other units of the machine that this one names.
+if verify="$(systemd-analyze verify --recursive-errors=no "$UNIT" 2>&1)"; then
+  lacks "systemd finds nothing wrong with it" "$verify" "$NAME.service"
+else
+  fail "systemd finds nothing wrong with it"
+  echo "      ${verify//$'\n'/$'\n'      }"
+fi
 # What the journal holds of this run and of no earlier one is asked for by
 # the time the service is started.
 since="$(date +%s)"
-systemctl start "$NAME" || true
+# Enabled and started in one, as the unit says to install it, but for this
+# boot only, so that nothing of the test is there after a restart of the
+# machine. A unit that is enabled also stays known to systemd once it has
+# stopped, with the way its process ended, which the last check reads.
+systemctl enable --runtime --now "$NAME" >/dev/null 2>&1 || true
 check "the service starts and answers" answers
 check "it is active" test "$(systemctl is-active "$NAME" 2>/dev/null || true)" = "active"
+check "and enabled" test "$(systemctl is-enabled "$NAME" 2>/dev/null || true)" = "enabled-runtime"
 check "its state folder is root's alone" test "$(stat -c '%a %U' "$STATE" 2>/dev/null || true)" = "700 root"
 has "no phone is paired at first" "$(agent devices 2>&1 || true)" 'No phone is paired'
 shown="$(agent fingerprint 2>&1 || true)"
@@ -122,7 +141,7 @@ fi
 journalctl --sync >/dev/null 2>&1 || true
 journal="$(journalctl -u "$NAME" --since "@$since" --no-pager 2>&1 || true)"
 has "the journal has the agent's start" "$journal" 'docker-mobile-agent started'
-lacks "the token is not in the journal" "$journal" "$token"
+keeps "the token is not in the journal" "$journal" "$token"
 
 echo "== what the service is allowed"
 pid="$(systemctl show "$NAME" -p MainPID --value 2>/dev/null || true)"
@@ -131,20 +150,35 @@ has "it runs as root" "$status" $'Uid:\t0\t0\t0\t0'
 has "with none of root's capabilities" "$status" $'CapEff:\t0000000000000000'
 has "and none it could take" "$status" $'CapBnd:\t0000000000000000'
 has "it cannot gain privileges" "$status" $'NoNewPrivs:\t1'
-has "its system calls are filtered" "$status" $'Seccomp:\t2'
+# A filter is on the process, and it is the one the unit asks for: a list
+# of the calls a service may make, which has reading on it and mounting not.
+# Other lines of the unit put a filter on the process too, so the first of
+# the two alone would not say that.
+filter=" $(systemctl show "$NAME" -p SystemCallFilter --value 2>/dev/null || true) "
+if grep -qF $'Seccomp:\t2' <<<"$status" && [[ "$filter" == *" read "* ]] && [[ "$filter" != *" mount "* ]]; then
+  ok "its system calls are filtered"
+else
+  fail "its system calls are filtered"
+fi
 theirs="$(readlink "/proc/$pid/ns/mnt" 2>/dev/null || true)"
 if [ -n "$theirs" ] && [ "$theirs" != "$(readlink /proc/1/ns/mnt)" ]; then ok "it has a view of the file system of its own"; else fail "it has a view of the file system of its own"; fi
-# In that view the system is read-only: not even root, coming in from
-# outside with every privilege, can make a file in /etc there. That it is
-# the file system that says no, and not the way in, is in what touch says.
-probe=/etc/docker-mobile-agent-test-probe
+# In that view the system is read-only, /etc and also /var around the state
+# folder: not even root, coming in from outside with every privilege, can
+# make a file there. That it is the file system that says no, and not the
+# way in, is in what touch says.
 if [ -z "$theirs" ]; then
   fail "the system is read-only for it (no process to look at)"
-elif tried="$(LC_ALL=C nsenter -t "$pid" -m touch "$probe" 2>&1)"; then
-  fail "the system is read-only for it"
-  rm -f "$probe"
 else
-  has "the system is read-only for it" "$tried" 'Read-only file system'
+  closed=yes
+  for probe in "/etc/$NAME-test-probe" "/var/$NAME-test-probe"; do
+    if tried="$(LC_ALL=C nsenter -t "$pid" -m touch "$probe" 2>&1)"; then
+      closed="a file could be made: $probe"
+      rm -f "$probe"
+    elif ! grep -qF 'Read-only file system' <<<"$tried"; then
+      closed="$tried"
+    fi
+  done
+  if [ "$closed" = yes ]; then ok "the system is read-only for it"; else fail "the system is read-only for it ($closed)"; fi
 fi
 
 echo "== across a restart"
@@ -154,7 +188,10 @@ check "it answers again after a restart" answers
 again="$(agent fingerprint 2>&1 || true)"
 if [[ "$shown" == SHA256:* ]] && [ "$again" = "$shown" ]; then ok "with the same key"; else fail "with the same key (first: $shown, then: $again)"; fi
 systemctl stop "$NAME" || true
-has "it stops cleanly" "$(systemctl show "$NAME" -p Result -p ExecMainStatus 2>&1 | tr '\n' ' ')" 'Result=success ExecMainStatus=0'
+# How the agent's process ended, as systemd has it: code 1 is "exited", so
+# it ended by itself, with status 0, and was not ended by the signal.
+ended="$(systemctl show "$NAME" -p ExecMainCode --value 2>/dev/null || true)/$(systemctl show "$NAME" -p ExecMainStatus --value 2>/dev/null || true)/$(systemctl show "$NAME" -p Result --value 2>/dev/null || true)"
+if [ "$ended" = "1/0/success" ]; then ok "it stops cleanly"; else fail "it stops cleanly (code/status/result: $ended)"; fi
 
 echo
 echo "exposure of the service as systemd rates it, 0 to 10, lower is better: $(systemd-analyze security "$NAME" 2>/dev/null | sed -n 's/.*Overall exposure level[^:]*: *\([0-9.]*\).*/\1/p')"
