@@ -400,3 +400,29 @@ func TestNotTheAgentsTellsByOwnerLinkAndMode(t *testing.T) {
 		t.Errorf("a link: %q, want %q", why, "is a link")
 	}
 }
+
+func TestAnEntryThatIsGoneWhenItIsLookedAtIsNotHeldAgainstTheFolder(t *testing.T) {
+	// An agent that runs on the folder writes through a temporary file and
+	// renames it. A second agent that is started meanwhile lists the folder,
+	// and may find the temporary file gone when it looks at it. That agent is
+	// to be told that another one is running, which the lock tells it next,
+	// and not that the folder cannot be read.
+	path := folderWith(t, "devices.json", ".devices.json.123456")
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries = %v, err = %v, want the two files", entries, err)
+	}
+	if err := os.Remove(filepath.Join(path, ".devices.json.123456")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkEntries(path, entries); err != nil {
+		t.Fatalf("a file that was gone when it was looked at refused the folder: %v", err)
+	}
+	// What is still there is judged as ever.
+	if err := os.Chmod(filepath.Join(path, "devices.json"), 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkEntries(path, entries); err == nil || !strings.Contains(err.Error(), `"devices.json" in it can be written by other users`) {
+		t.Fatalf("err = %v, want the device list refused for its mode", err)
+	}
+}

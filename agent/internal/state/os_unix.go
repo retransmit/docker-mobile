@@ -3,6 +3,7 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -41,6 +42,13 @@ func checkEntries(path string, entries []fs.DirEntry) error {
 		}
 		// Lstat, not Stat: a link is judged as the link it is.
 		info, err := os.Lstat(filepath.Join(path, e.Name()))
+		if errors.Is(err, fs.ErrNotExist) {
+			// Gone since the folder was listed. An agent that is running on
+			// the folder replaces its files by way of temporary ones, and
+			// this one is told so a moment later, when it asks for the
+			// folder's lock. Nothing is left here to judge.
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("state folder %s: %w", path, err)
 		}
