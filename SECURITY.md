@@ -8,10 +8,12 @@ the machine's disk into it. Everything below follows from that.
 
 - **Full control.** Everything Docker can do, which is everything root can
   do on the machine. There is no limit by container, image or command.
-- **Read-only.** Lists, the details of containers, images, networks and
-  volumes, logs, statistics and events. Nothing that changes anything, no
-  terminal, no copying of files. The agent decides this, not the app: it
-  passes on a short list of requests and refuses the rest.
+- **Read-only.** What Docker says about itself and the machine (its
+  version, its settings, how much disk it uses), the lists and the details
+  of containers, images, networks and volumes, the history of an image,
+  logs, statistics and events. Nothing that changes anything, no terminal,
+  no copying of files. The agent decides this, not the app: it passes on a
+  short list of requests and refuses the rest.
 
 Read-only is not harmless. The details of a container include its
 environment variables, and logs hold whatever the programs write. On many
@@ -24,8 +26,8 @@ one of them. Paired phones have a token each, which `revoke` ends.
 ## How a phone knows the agent, and the agent a phone
 
 The app up to 1.0.1 cannot pair. It talks to the agent over plain HTTP with
-a shared token, and none of this section applies to it; see "Plain HTTP"
-below. What follows is what the agent does for an app that pairs.
+a shared token, and of this section only the last point holds for it; see
+"Plain HTTP" below. The rest is what the agent does for an app that pairs.
 
 - The agent makes a key and a certificate for itself when it first starts,
   and serves TLS 1.3 with them. No certificate authority is involved. A

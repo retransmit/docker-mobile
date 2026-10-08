@@ -62,9 +62,10 @@ docker run -d --name docker-mobile-agent --restart unless-stopped \
 a minute with a Docker before 25), and `docker logs docker-mobile-agent`
 shows the fingerprint of its certificate.
 
-The image is for amd64 and arm64. On Docker Desktop (Windows, macOS) the
-same settings apply. Keep `/data` on a volume there, not on a folder of the
-host, and in PowerShell write the command on one line.
+The image is for amd64 and arm64, and is tested with Docker on Linux. It has
+not been tried on Docker Desktop (Windows, macOS), where the same settings
+should apply. Keep `/data` on a volume there, not on a folder of the host,
+and in PowerShell write the command on one line.
 
 The agent needs nothing of root's but the Docker socket. You can take the
 rest away by adding `--read-only --cap-drop ALL --security-opt no-new-privileges`
@@ -147,10 +148,12 @@ streams and terminals end at once. `fingerprint` prints what a phone should
 see when it connects.
 
 A phone with **full control** can do everything Docker can. A **read-only**
-phone can see the lists, the details of containers, images, networks and
-volumes, logs, statistics and events. It cannot start, stop, create, remove
-or change anything, open a terminal, or copy files. Note that the details of
-a container include its environment variables, and that logs often hold
+phone can see what Docker says about itself and the machine (its version,
+its settings, how much disk it uses), the lists and the details of
+containers, images, networks and volumes, the history of an image, logs,
+statistics and events. It cannot start, stop, create, remove or change
+anything, open a terminal, or copy files. Note that the details of a
+container include its environment variables, and that logs often hold
 secrets too.
 
 ## Plain HTTP with a shared token
@@ -312,23 +315,26 @@ can write there can make themselves a paired phone:
 A volume made by Docker for the agent meets all of this, and so does the
 folder systemd makes. A folder of the host has to be made for the agent,
 with the right owner (see [As another user than root](#as-another-user-than-root)).
-The file system must keep owners and permissions: a folder of a Windows host
-or a network share that does not is refused, and so is a volume that a
-platform opens up for a group on every mount.
+The file system must keep owners and permissions. A folder of a Windows host
+or a network share that does not is refused, at the latest when the agent
+starts for the second time, and so is a volume that a platform opens up for
+a group on every mount.
 
-When the agent refuses its folder it says why in one line:
+When the agent refuses its folder it says why in one line, which begins in
+one of these ways (the folder here is `/data`):
 
-- `belongs to another user`: run the agent as that user, or give the folder
-  to the user it runs as.
-- `holds other files`: give the agent a folder of its own.
-- `in it ... cannot be trusted`: something in the folder has one of the
-  agent's names and is a link, belongs to another user, or can be written by
-  others. Remove it if it is not the agent's. After putting a copy of the
-  folder back, give its files to the user the agent runs as.
-- `other users could write to it`: if it is the agent's own folder and
-  nobody else has had access, taking the write permission away is enough,
-  and the agent says so. For a folder that is `chmod go-w` on it; for the
-  volume of a container, which has no shell of its own:
+- `state folder /data belongs to another user`: the folder itself does. Run
+  the agent as that user, or give the folder to the user it runs as.
+- `state folder /data holds other files`: give the agent a folder of its own.
+- `state folder /data: "tls.key" in it`, with one of the agent's names: that
+  one thing in the folder is a link, belongs to another user, or can be
+  written by others, and the line says which. Remove it if it is not the
+  agent's. After putting a copy of the folder back, give its files to the
+  user the agent runs as.
+- `state folder /data: other users could write to it`: if it is the agent's
+  own folder and nobody else has had access, taking the write permission
+  away is enough, and the agent says so. For a folder that is `chmod go-w`
+  on it; for the volume of a container, which has no shell of its own:
   `docker run --rm -v docker-mobile-agent:/data alpine chmod go-w /data`.
   Otherwise empty it and pair the phones again.
 
@@ -422,11 +428,11 @@ from and the Go it was built with.
   started. Point monitors at one of the two; a monitor that sends
   `OPTIONS *` gets an error.
 - The agent writes its log to standard error: a line when it starts, a line
-  for each request with the phone, the path, the status and the time it
-  took, and a line for a failed sign-in per address and second. Tokens,
-  pairing codes and what requests carry are never written. Nothing rotates
-  this log but what collects it: the Compose files here limit what Docker
-  keeps, and under systemd it goes to the journal.
+  for each request but the health check's, with the phone, the path, the
+  status and the time it took, and a line for a failed sign-in per address
+  and second. Tokens, pairing codes and what requests carry are never
+  written. Nothing rotates this log but what collects it: the Compose files
+  here limit what Docker keeps, and under systemd it goes to the journal.
 - `pair`, `devices`, `revoke` and `healthcheck` say `the agent is not
   running on this state folder` when they find none there. They must run as
   the same user as the agent and with the same `AGENT_DATA`, which inside

@@ -65,8 +65,8 @@ Enter the agent's host, port, and token on the connection screen.
 cd agent && go test ./...
 cd app && flutter test
 ```
-The image, the Compose files, the systemd unit and the release archives have
-tests of their own in `agent/scripts`, which need Linux and Docker:
+The image, the Compose files and the release archives have tests of their own
+in `agent/scripts`, which need Linux and Docker:
 ```
 docker build -f agent/Dockerfile -t docker-mobile-agent:test .
 agent/scripts/context-test.sh
@@ -74,3 +74,6 @@ agent/scripts/image-test.sh docker-mobile-agent:test
 agent/scripts/compose-test.sh docker-mobile-agent:test
 agent/scripts/release-test.sh
 ```
+The systemd unit has one too, `agent/scripts/unit-test.sh`. It installs the
+agent on the machine it runs on and removes it again, so it is meant for a
+machine that is thrown away afterwards, and CI runs it.
