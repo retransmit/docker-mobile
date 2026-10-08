@@ -39,6 +39,7 @@ app/android/key.properties
 
 # === Go (agent/) ===
 agent/bin/
+agent/dist/
 agent/.agent-data/
 agent/vendor/
 *.test
