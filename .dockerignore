@@ -1,0 +1,18 @@
+# The image is built from agent/ and the licence. Nothing else leaves this
+# machine for the build: not the app, and not what an agent that was run
+# here left behind.
+*
+!agent
+!LICENSE
+agent/bin
+agent/dist
+**/.agent-data
+**/agent_token
+**/tls.key
+**/tls.crt
+**/devices.json
+**/.tls.key.*
+**/.tls.crt.*
+**/.devices.json.*
+**/.env*
+**/*.exe
