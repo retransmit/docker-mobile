@@ -3,8 +3,8 @@
 # line, the way GitHub Actions takes the outputs of a step.
 #
 # Usage:   agent/scripts/release-info.sh TAG
-#   TAG  as in agent/v1.2.3 or agent/v1.2.3-rc.1; the commit it stands for
-#        is the one that is checked out
+#   TAG  as in agent/v1.2.3 or agent/v1.2.3-rc.1; it must be a tag of this
+#        checkout that names the commit that is checked out
 #
 # A tag of another form is refused, and so is a commit that is not on the
 # main branch of origin: a release is made from main and from nothing else.
@@ -13,9 +13,11 @@
 #   version     1.2.3
 #   prerelease  true for a version with a suffix, as in 1.2.3-rc.1, else false
 #   latest      true when this is the newest version without a suffix among
-#               the tags agent/v*, this one counted in: only then does the
+#               the tags agent/v* that are on origin/main: only then may the
 #               release become what "latest" names. A fix for an older
-#               version, released after a newer one, does not.
+#               version, tagged after a newer one, is not. (release-tag.sh
+#               asks again when it moves the name, against what "latest"
+#               names by then.)
 #   commit      the full id of the commit that is checked out
 #   built       the time of that commit, as 2026-10-08T09:10:11Z
 #   go          the Go that agent/Dockerfile names for release builds
@@ -32,11 +34,26 @@ if [ "$version" = "$TAG" ] || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-
   echo "release-info.sh: the tag \"$TAG\" is not of the form agent/v1.2.3 or agent/v1.2.3-rc.1" >&2
   exit 1
 fi
+go="$(sed -n 's/^ARG GO_VERSION=//p' "$ROOT/agent/Dockerfile")"
+if ! [[ "$go" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "release-info.sh: agent/Dockerfile names no Go version in a line that starts with ARG GO_VERSION=" >&2
+  exit 1
+fi
 commit="$(git -C "$ROOT" rev-parse HEAD)"
 if ! git -C "$ROOT" merge-base --is-ancestor "$commit" origin/main 2>/dev/null; then
   echo "release-info.sh: the commit $commit is not on origin/main, and a release is made from main" >&2
   exit 1
 fi
+tagged="$(git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)"
+if [ "$tagged" != "$commit" ]; then
+  echo "release-info.sh: the tag \"$TAG\" does not name the commit that is checked out ($commit)" >&2
+  exit 1
+fi
+# Each value is had first, so that a git that fails stops the script here
+# and does not leave a value out or let one through.
+when="$(git -C "$ROOT" log -1 --format=%ct)"
+built="$(date -u -d "@$when" +%Y-%m-%dT%H:%M:%SZ)"
+released="$(git -C "$ROOT" tag -l --merged origin/main 'agent/v*')"
 prerelease=false
 latest=false
 if [[ "$version" == *-* ]]; then
@@ -44,7 +61,7 @@ if [[ "$version" == *-* ]]; then
 else
   newest="$(
     {
-      git -C "$ROOT" tag -l 'agent/v*' | sed -n 's#^agent/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p'
+      sed -n 's#^agent/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' <<<"$released"
       echo "$version"
     } | sort -V | tail -n 1
   )"
@@ -52,14 +69,9 @@ else
     latest=true
   fi
 fi
-go="$(sed -n 's/^ARG GO_VERSION=//p' "$ROOT/agent/Dockerfile")"
-if ! [[ "$go" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-  echo "release-info.sh: agent/Dockerfile names no Go version in a line that starts with ARG GO_VERSION=" >&2
-  exit 1
-fi
 echo "version=$version"
 echo "prerelease=$prerelease"
 echo "latest=$latest"
 echo "commit=$commit"
-echo "built=$(date -u -d "@$(git -C "$ROOT" log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)"
+echo "built=$built"
 echo "go=$go"

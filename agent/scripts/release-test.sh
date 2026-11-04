@@ -46,7 +46,10 @@ has "a folder that holds something" "$("$RELEASE" 1.2.3 "$TMP/taken" 2>&1 || tru
 
 echo "== a release, built twice"
 "$RELEASE" "$VERSION" "$TMP/one" >/dev/null
-"$RELEASE" "$VERSION" "$TMP/two" >/dev/null
+# The second build starts with an empty cache of its own, so that it is built
+# again and not taken from what the first left. And it is given settings of
+# Go that would change the binary, which the script must not pass on.
+GOCACHE="$TMP/cache" GOFLAGS=-ldflags=-X=main.version=other GOAMD64=v3 "$RELEASE" "$VERSION" "$TMP/two" >/dev/null
 want="SHA256SUMS
 ${PREFIX}_darwin_amd64.tar.gz
 ${PREFIX}_darwin_arm64.tar.gz
@@ -83,8 +86,11 @@ has "and without the paths of the machine" "$info" '-trimpath=true'
 lacks "nothing of the checkout's state is in it" "$info" 'vcs.'
 # ldd fails for a binary that needs no library, and says why.
 has "it is static" "$(ldd "$bin" 2>&1 || true)" 'not a dynamic executable'
-# Every module the binary is built from has its notice, and so has Go.
-for module in $(sed -n 's/^require \([^ ]*\) .*/\1/p' "$ROOT/agent/go.mod") "Go, the language"; do
+# Every module the binary is built from has its notice, and so has Go. The
+# modules are the ones the binary says it holds, and there are some.
+modules="$(awk '$1 == "dep" {print $2}' <<<"$info")"
+check "the binary names the modules it is built from" test -n "$modules"
+for module in $modules "Go, the language"; do
   has "the notices name $module" "$(cat "$ROOT/agent/THIRD_PARTY_NOTICES")" "$module"
 done
 
@@ -121,6 +127,7 @@ latest=true
 commit=$first
 built=2025-10-08T05:06:40Z
 go=1.99.7"
+g tag agent/v1.2.3
 if [ "$("$info" agent/v1.2.3 2>&1)" = "$expect" ]; then ok "a first release: its version, commit, time and Go, and it is the latest"; else fail "a first release: its version, commit, time and Go, and it is the latest (got: $("$info" agent/v1.2.3 2>&1 | tr '\n' ' '))"; fi
 for tag in v1.2.3 agent/1.2.3 agent/v1.2 agent/v1.2.3.4 agent/v1.2.3- agent/vx.y.z "agent/v1.2.3 " agent/v; do
   out="$("$info" "$tag" 2>&1 || true)"
@@ -128,17 +135,30 @@ for tag in v1.2.3 agent/1.2.3 agent/v1.2 agent/v1.2.3.4 agent/v1.2.3- agent/vx.y
 done
 check "a refused tag ends with an error" bash -c "! '$info' v1.2.3"
 
-# Which release is the latest: the newest version without a suffix, by the
-# order of versions and not of letters.
-g tag agent/v1.2.3
+# A tag that names another commit than the one checked out is refused: what
+# is built would not be what the tag says. Such a commit is made here next
+# to main, without checking it out. A tag of it does not count for which
+# release is the latest either, however new it is.
+side="$(g commit-tree "HEAD^{tree}" -p HEAD -m side)"
+g tag agent/v9.0.0 "$side"
+out="$("$info" agent/v9.0.0 2>&1 || true)"
+if grep -qF 'does not name the commit that is checked out' <<<"$out" && ! grep -q '^version=' <<<"$out"; then ok "a tag of another commit is refused"; else fail "a tag of another commit is refused (got: $out)"; fi
+out="$("$info" agent/v9.0.1 2>&1 || true)"
+if grep -qF 'does not name the commit that is checked out' <<<"$out" && ! grep -q '^version=' <<<"$out"; then ok "and so is a tag that is not there"; else fail "and so is a tag that is not there (got: $out)"; fi
+
+# Which release is the latest: the newest version without a suffix among the
+# tags that are on main, by the order of versions and not of letters. Every
+# tag asked about names the commit that is checked out.
 g tag agent/v1.10.0
 g tag agent/v2.0.0-rc.1
+g tag agent/v1.9.9
 check "a version with a suffix is a pre-release" test "$(says agent/v2.0.0-rc.1 prerelease)" = "true"
 check "it keeps its suffix" test "$(says agent/v2.0.0-rc.1 version)" = "2.0.0-rc.1"
 check "and never is the latest" test "$(says agent/v2.0.0-rc.1 latest)" = "false"
-check "the newest release is the latest" test "$(says agent/v1.10.0 latest)" = "true"
+check "the newest release is the latest, a newer tag next to main counting for nothing" test "$(says agent/v1.10.0 latest)" = "true"
 check "an older one that is released again is not" test "$(says agent/v1.2.3 latest)" = "false"
 check "a fix for an older version is not either" test "$(says agent/v1.9.9 latest)" = "false"
+g tag agent/v2.0.0
 check "a release after a release candidate of it is" test "$(says agent/v2.0.0 latest)" = "true"
 
 echo more >> "$repo/agent/Dockerfile"

@@ -58,9 +58,12 @@ for target in linux/amd64/ linux/arm64/ linux/arm/7 darwin/amd64/ darwin/arm64/;
   name="docker-mobile-agent_${VERSION}_${os}_${arch}${arm:+v$arm}"
   stage="$WORK/$name"
   mkdir "$stage"
+  # What the Go of the caller could add to a build from its environment is
+  # taken away, so that the bytes depend on the commit and the Go alone.
   (
     cd "$ROOT/agent"
-    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM="$arm" \
+    env -u GOFLAGS -u GOAMD64 -u GOARM64 -u GO386 -u GOEXPERIMENT \
+      CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM="$arm" \
       go build -trimpath -buildvcs=false \
         -ldflags "-s -w -X 'main.version=$VERSION' -X 'main.commit=$COMMIT' -X 'main.built=$BUILT'" \
         -o "$stage/docker-mobile-agent" ./cmd/agent
