@@ -9,11 +9,11 @@
 # workflow, which reads it from this line. The image the build runs in is
 # named by its digest too, so that it is the same one every time. The two
 # belong together: change the digest in the FROM line with the version.
-ARG GO_VERSION=1.27.1
+ARG GO_VERSION=1.27.3
 
 # The build runs on the machine's own architecture and cross-compiles, so an
 # image for another architecture needs no emulation.
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS build
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb AS build
 WORKDIR /src
 COPY agent/go.mod agent/go.sum ./
 RUN go mod download
