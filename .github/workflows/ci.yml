@@ -59,7 +59,8 @@ jobs:
   # What a release is made of, without publishing any of it: the archives,
   # built with the Go that releases use, and the systemd unit run for real on
   # this machine. The vulnerability check runs with that Go too, so that a Go
-  # which needs patching is noticed here and not when a release is due.
+  # which needs patching is noticed here and not when a release is due. It
+  # comes last: a Go that needs patching does not hide how the rest went.
   agent-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -67,23 +68,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Without a version setup-go would go on with the Go of the runner.
       - name: Go of the releases
         id: go
-        run: echo "version=$(sed -n 's/^ARG GO_VERSION=//p' agent/Dockerfile)" >> "$GITHUB_OUTPUT"
+        run: |
+          go="$(sed -n 's/^ARG GO_VERSION=//p' agent/Dockerfile)"
+          if ! [[ "$go" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::agent/Dockerfile names no Go version in a line that starts with ARG GO_VERSION="
+            exit 1
+          fi
+          echo "version=$go" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ steps.go.outputs.version }}
           cache-dependency-path: agent/go.sum
-      - name: Vulnerability check with the Go of the releases
-        working-directory: agent
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
       - name: Archives
         run: agent/scripts/release-test.sh
       - name: systemd unit
+        if: ${{ !cancelled() }}
         run: |
           agent/scripts/release.sh 0.0.0-ci "$RUNNER_TEMP/dist"
           tar -xzf "$RUNNER_TEMP/dist/docker-mobile-agent_0.0.0-ci_linux_amd64.tar.gz" -C "$RUNNER_TEMP"
           sudo agent/scripts/unit-test.sh "$RUNNER_TEMP/docker-mobile-agent_0.0.0-ci_linux_amd64/docker-mobile-agent"
+      - name: Vulnerability check with the Go of the releases
+        if: ${{ !cancelled() }}
+        working-directory: agent
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
   # The image, built for both architectures as a release builds it, and run
   # against the Docker daemon of this machine, on each of the two.
