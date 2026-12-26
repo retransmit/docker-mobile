@@ -39,7 +39,7 @@ type Options struct {
 	// DockerHost is where the Docker daemon listens (unix:// or tcp://).
 	DockerHost string
 	Devices    *state.Devices
-	// LegacyToken is the shared token from the environment; empty disables it.
+	// LegacyToken is the shared token of older setups; empty disables it.
 	LegacyToken string
 	Pairing     *pairing.Manager
 	// Fingerprint is the agent's certificate fingerprint (32 bytes), or empty

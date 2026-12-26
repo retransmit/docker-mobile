@@ -3,6 +3,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -29,5 +30,21 @@ func TestATokenFileThatIsAPipeIsRefusedAtOnce(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Load is still waiting on the pipe after five seconds")
+	}
+}
+
+func TestATokenFileThatOthersMayWriteIsNoted(t *testing.T) {
+	for mode, want := range map[os.FileMode]bool{0o600: false, 0o444: false, 0o644: false, 0o620: true, 0o602: true, 0o666: true} {
+		path := tokenFile(t, "sEcReT-0123456789abcdef\n")
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(env("AGENT_TOKEN_FILE", path), false)
+		if err != nil {
+			t.Fatalf("mode %04o: %v", mode, err)
+		}
+		if cfg.LegacyTokenOpen != want {
+			t.Errorf("mode %04o: LegacyTokenOpen = %v, want %v", mode, cfg.LegacyTokenOpen, want)
+		}
 	}
 }

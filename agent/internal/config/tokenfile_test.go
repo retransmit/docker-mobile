@@ -80,6 +80,8 @@ func TestATokenFileThatCannotBeUsedStopsTheAgent(t *testing.T) {
 		// where a slash begins one. Whichever error it gets, it is not in it.
 		"a token that begins with a slash": {"/" + token, ""},
 		"one with more slashes in it":      {"/sEcReT/0123456789/abcdef", ""},
+		"a carriage return after the path": {tokenFile(t, token) + "\r", "carriage return"},
+		"a space after the path":           {tokenFile(t, token) + " ", "white space"},
 		"an empty file":                    {tokenFile(t, ""), "is empty"},
 		"a file with a line ending only":   {tokenFile(t, "\r\n"), "is empty"},
 		"a file far too large for a token": {tokenFile(t, strings.Repeat("sEcReT", 1000)), "larger than 4096 bytes"},

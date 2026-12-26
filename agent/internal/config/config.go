@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -49,6 +50,10 @@ type Config struct {
 	// speaks of it: "AGENT_TOKEN" or "the token in AGENT_TOKEN_FILE". It is
 	// empty when there is no shared token.
 	LegacyTokenFrom string
+	// LegacyTokenOpen says that others than its owner may write the file
+	// the token came from. It is always false on Windows, which has no such
+	// permissions.
+	LegacyTokenOpen bool
 	// Name is how the agent calls itself in pairing codes (AGENT_NAME);
 	// empty means the host name.
 	Name string
@@ -71,7 +76,7 @@ func Load(getenv func(string) string, insecureFlag bool) (Config, error) {
 		cfg.DockerHost = defaultDockerHost
 	}
 	cfg.DataDir = DataDir(getenv)
-	cfg.LegacyToken, cfg.LegacyTokenFrom, err = legacyToken(getenv)
+	cfg.LegacyToken, cfg.LegacyTokenFrom, cfg.LegacyTokenOpen, err = legacyToken(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -126,72 +131,84 @@ func DataDir(getenv func(string) string) string {
 // such as an inspect of its container, then finds the name of a file and not
 // the token. Both settings together are refused, because which of the two
 // was meant cannot be known.
-func legacyToken(getenv func(string) string) (token, from string, err error) {
+//
+// open says that the token came from a file that others than its owner may
+// write.
+func legacyToken(getenv func(string) string) (token, from string, open bool, err error) {
 	token = getenv("AGENT_TOKEN")
 	file := getenv("AGENT_TOKEN_FILE")
 	switch {
 	case token != "" && file != "":
-		return "", "", errors.New("AGENT_TOKEN and AGENT_TOKEN_FILE are both set: use one of them")
+		return "", "", false, errors.New("AGENT_TOKEN and AGENT_TOKEN_FILE are both set: use one of them")
 	case file != "":
 		from = "the token in AGENT_TOKEN_FILE"
-		if token, err = readTokenFile(file); err != nil {
-			return "", "", err
+		if token, open, err = readTokenFile(file); err != nil {
+			return "", "", false, err
 		}
 	case token != "":
 		from = "AGENT_TOKEN"
 	default:
-		return "", "", nil
+		return "", "", false, nil
 	}
 	if err := checkLegacyToken(token, from); err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return token, from, nil
+	return token, from, open, nil
 }
 
 // readTokenFile reads the shared token from the file at path. The line
 // ending that an editor or echo leaves after the token is not part of it.
-// The errors name the file and never what is in it.
-func readTokenFile(path string) (string, error) {
+// open says that others than the file's owner may write it. The errors never
+// say what is in the file, and name it only where that cannot be the token
+// itself (see tokenFileError).
+func readTokenFile(path string) (token string, open bool, err error) {
 	// A value that is no full path is not repeated in the error. The
 	// commonest mistake is to put the token itself here, and the error ends
 	// up in a log.
 	if !filepath.IsAbs(path) {
-		return "", errors.New("AGENT_TOKEN_FILE must be the full path of the file that holds the token; if it holds the token itself, put that into a file and name the file here")
+		return "", false, errors.New("AGENT_TOKEN_FILE must be the full path of the file that holds the token; if it holds the token itself, put that into a file and name the file here")
+	}
+	// An env file written on Windows leaves a carriage return at the end of
+	// the value. Nothing would show it in the "not found" that follows.
+	if strings.TrimSpace(path) != path || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return "", false, errors.New("AGENT_TOKEN_FILE ends with white space or has a control character in it, such as the carriage return of an env file written on Windows: take it out")
 	}
 	// Only a file is opened. A pipe or a device would keep the agent waiting
 	// at its start, perhaps for ever.
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", tokenFileError(err)
+		return "", false, tokenFileError(err)
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("AGENT_TOKEN_FILE: %s is not a file", path)
+		return "", false, fmt.Errorf("AGENT_TOKEN_FILE: %s is not a file", path)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", tokenFileError(err)
+		return "", false, tokenFileError(err)
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxTokenFile+1))
 	if err != nil {
-		return "", tokenFileError(err)
+		return "", false, tokenFileError(err)
 	}
 	if len(data) > maxTokenFile {
-		return "", fmt.Errorf("AGENT_TOKEN_FILE: %s is larger than %d bytes, and a token is one line: is it the right file?", path, maxTokenFile)
+		return "", false, fmt.Errorf("AGENT_TOKEN_FILE: %s is larger than %d bytes, and a token is one line: is it the right file?", path, maxTokenFile)
 	}
 	// Windows leaves its marks on a text file. PowerShell 5 writes UTF-16
 	// with >, in which no token can be read. Some editors put a byte order
 	// mark in front of UTF-8, which is no more part of the token than the
 	// line ending is.
 	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
-		return "", fmt.Errorf("AGENT_TOKEN_FILE: %s is UTF-16 text, as Windows PowerShell writes it with >: write it as plain text instead (Set-Content -Encoding ascii)", path)
+		return "", false, fmt.Errorf("AGENT_TOKEN_FILE: %s is UTF-16 text, as Windows PowerShell writes it with >: write it as plain text instead (Set-Content -Encoding ascii)", path)
 	}
 	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
-	token := strings.TrimRight(string(data), "\r\n")
+	token = strings.TrimRight(string(data), "\r\n")
 	if token == "" {
-		return "", fmt.Errorf("AGENT_TOKEN_FILE: %s is empty: put the token into it, or remove the setting and pair devices instead", path)
+		return "", false, fmt.Errorf("AGENT_TOKEN_FILE: %s is empty: put the token into it, or remove the setting and pair devices instead", path)
 	}
-	return token, nil
+	// Windows has no such permissions, and Go makes up a mode there.
+	open = runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0
+	return token, open, nil
 }
 
 // tokenFileError names the setting in an error of the file system.

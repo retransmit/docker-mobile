@@ -197,6 +197,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 			// takes care that it cannot be learned from outside.
 			logger.Warn(cfg.LegacyTokenFrom + " is short; use at least 32 characters")
 		}
+		if cfg.LegacyTokenOpen {
+			logger.Warn("others than its owner may write the file AGENT_TOKEN_FILE names: whoever does sets the token from the next start on; chmod go-w it")
+		}
 	}
 	if cfg.LegacyToken == "" && len(devices.List()) == 0 {
 		logger.Info("no phone is paired yet; run: docker-mobile-agent pair")
