@@ -18,7 +18,7 @@
 #   EXPECT_COMMIT   and BUILT. Each one that is set is looked for in what
 #   EXPECT_BUILT    the version command prints and in the labels of the
 #                   image; one that is not set is not checked.
-#   EXPECT_GO       the Go the binary must be built with, as in go1.27.1
+#   EXPECT_GO       the Go the binary must be built with, as in go1.27.5
 #
 # Needs docker, curl and openssl.
 set -euo pipefail
@@ -53,6 +53,11 @@ has() {
 # lacks DESCRIPTION TEXT PATTERN: the text must not contain the fixed string.
 lacks() {
   if grep -qF -- "$3" <<<"$2"; then fail "$1 (found: $3)"; else ok "$1"; fi
+}
+# keeps DESCRIPTION TEXT SECRET: the text must not contain the secret. What
+# was found is not printed: it is the secret.
+keeps() {
+  if grep -qF -- "$3" <<<"$2"; then fail "$1"; else ok "$1"; fi
 }
 # healthy CONTAINER: waits until the health check of the image passes.
 healthy() {
@@ -161,8 +166,8 @@ has "pair shows a link" "$pair" 'dockermobile://'
 code="$(sed -n 's/^ *Code: *//p' <<<"$pair" | head -1 || true)"
 joined="${code//-/}"
 log="$(docker logs "$P-tls" 2>&1 || true)"
-lacks "the pairing code is not in the container's log" "$log" "${code:-no code was shown}"
-lacks "and not the way the link carries it either" "$log" "${joined:-no code was shown}"
+keeps "the pairing code is not in the container's log" "$log" "${code:-no code was shown}"
+keeps "and not the way the link carries it either" "$log" "${joined:-no code was shown}"
 docker rm -f "$P-tls" >/dev/null
 docker run -d --name "$P-tls" --read-only --cap-drop ALL --security-opt no-new-privileges \
   -v "$SOCK:/var/run/docker.sock" -v "$P-data:/data" "$IMAGE" >/dev/null
@@ -193,7 +198,7 @@ has "the daemon's version comes through" "$(api /version)" '"ApiVersion"'
 has "the daemon's list of containers has the agent in it" "$(api '/containers/json?all=1')" "/$P-plain"
 inspect="$(api "/containers/$P-plain/json")"
 has "an inspect of the agent shows where the token is" "$inspect" 'AGENT_TOKEN_FILE=/run/secrets/agent_token'
-lacks "and not the token" "$inspect" "$token"
+keeps "and not the token" "$inspect" "$token"
 has "the agent's own log comes through the daemon" "$(api "/containers/$P-plain/logs?stdout=1&stderr=1&tail=20" | tr -d '\000')" 'docker-mobile-agent started'
 # A terminal: the daemon is asked to run the agent's version command in the
 # agent's container, and the agent's WebSocket carries what it prints.
@@ -209,10 +214,10 @@ check "a wrong token is refused" \
   test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer wrong-wrong-wrong-wrong' "http://127.0.0.1:$PORT_PLAIN/version")" = "401"
 check "a request from a web page is refused" \
   test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H 'Origin: https://example.com' "http://127.0.0.1:$PORT_PLAIN/version")" = "403"
-lacks "the token is not in the container's log" "$(docker logs "$P-plain" 2>&1)" "$token"
+keeps "the token is not in the container's log" "$(docker logs "$P-plain" 2>&1)" "$token"
 # The same mode, asked for on the command line and not through the
-# environment. The health check of the image is told nothing either way: it
-# asks the agent how it listens.
+# environment. Nothing tells the health check of this container: it has to
+# ask the agent how it listens.
 docker run -d --name "$P-flag" \
   -v "$TMP/shared:/run/secrets/agent_token:ro" -e AGENT_TOKEN_FILE=/run/secrets/agent_token \
   "$IMAGE" --insecure-http >/dev/null

@@ -51,9 +51,10 @@ keeps() {
 
 cp "$DEPLOY/compose.yaml" "$DEPLOY/compose.plain-http.yaml" "$TMP/"
 # shipped FILE: what Compose makes of a file as it is shipped, one setting
-# to a line, without indentation, list dashes and quotes.
+# to a line, without indentation, list dashes and quotes. The project has a
+# name of the test's own, so that the agent's name in it is the file's.
 shipped() {
-  docker compose -f "$DEPLOY/$1" config 2>&1 | sed 's/^[ -]*//; s/"//g' || true
+  docker compose -p "$P-shipped" -f "$DEPLOY/$1" config 2>&1 | sed 's/^[ -]*//; s/"//g' || true
 }
 # names TEXT LINE...: every LINE is a whole line of TEXT.
 names() {
@@ -87,6 +88,7 @@ locked='readonly=true capdrop=["ALL"] secopt=["no-new-privileges:true"] restart=
 echo "== compose.yaml"
 cfg="$(shipped compose.yaml)"
 check "the file as it is shipped is valid, and names the agent's volume" names "$cfg" 'name: docker-mobile-agent'
+check "and the image that is released" names "$cfg" 'image: ghcr.io/retransmit/docker-mobile-agent:latest'
 check "it mounts that volume where the agent keeps its state" names "$cfg" 'source: data' 'target: /data'
 check "it mounts the Docker socket of the machine where the agent looks for it" names "$cfg" 'source: /var/run/docker.sock' 'target: /var/run/docker.sock'
 check "it publishes the port the agent serves TLS on" names "$cfg" 'published: 8443' 'target: 8443'
@@ -106,6 +108,7 @@ has "and it was given the Docker socket of the machine" "$is" 'socket=/var/run/d
 echo "== compose.plain-http.yaml"
 cfg="$(shipped compose.plain-http.yaml)"
 check "the file as it is shipped is valid, and names the agent's volume" names "$cfg" 'name: docker-mobile-agent'
+check "and the image that is released" names "$cfg" 'image: ghcr.io/retransmit/docker-mobile-agent:latest'
 check "it mounts that volume where the agent keeps its state" names "$cfg" 'source: data' 'target: /data'
 check "it mounts the Docker socket of the machine where the agent looks for it" names "$cfg" 'source: /var/run/docker.sock' 'target: /var/run/docker.sock'
 check "it publishes the port the agent serves plain HTTP on" names "$cfg" 'published: 8080' 'target: 8080'

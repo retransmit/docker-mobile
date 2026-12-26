@@ -14,8 +14,8 @@
 #   UNIT_DIR  where the unit goes (default /etc/systemd/system)
 #   PORT      port on 127.0.0.1 the agent listens on (default 18463)
 #
-# Needs systemd with its systemd-analyze and journalctl, nsenter, curl and
-# openssl. With a Docker daemon on /var/run/docker.sock it also asks the
+# Needs systemd 250 or later with its systemd-analyze and journalctl,
+# nsenter, curl and openssl. With a Docker daemon on /var/run/docker.sock it also asks the
 # daemon through the agent.
 set -euo pipefail
 
@@ -120,7 +120,9 @@ since="$(date +%s)"
 # boot only, so that nothing of the test is there after a restart of the
 # machine. A unit that is enabled also stays known to systemd once it has
 # stopped, with the way its process ended, which the last check reads.
-systemctl enable --runtime --now "$NAME" >/dev/null 2>&1 || true
+if ! enabled="$(systemctl enable --runtime --now "$NAME" 2>&1)"; then
+  echo "      systemctl says: ${enabled//$'\n'/$'\n'      }"
+fi
 check "the service starts and answers" answers
 check "it is active" test "$(systemctl is-active "$NAME" 2>/dev/null || true)" = "active"
 check "and enabled" test "$(systemctl is-enabled "$NAME" 2>/dev/null || true)" = "enabled-runtime"
@@ -160,6 +162,29 @@ if grep -qF $'Seccomp:\t2' <<<"$status" && [[ "$filter" == *" read "* ]] && [[ "
 else
   fail "its system calls are filtered"
 fi
+# The other lines that close something, as systemd took them up. Nothing
+# above would notice if one of them went missing from the unit.
+wanted="LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+UMask=0077"
+missing=""
+while IFS='=' read -r property value; do
+  has_now="$(systemctl show "$NAME" -p "$property" --value 2>/dev/null || true)"
+  if [ "$has_now" != "$value" ]; then missing="$missing $property=$has_now"; fi
+done <<<"$wanted"
+if [ -z "$missing" ]; then ok "and every other line that closes something holds"; else fail "and every other line that closes something holds (not as it should be:$missing)"; fi
 theirs="$(readlink "/proc/$pid/ns/mnt" 2>/dev/null || true)"
 if [ -n "$theirs" ] && [ "$theirs" != "$(readlink /proc/1/ns/mnt)" ]; then ok "it has a view of the file system of its own"; else fail "it has a view of the file system of its own"; fi
 # In that view the system is read-only, /etc and also /var around the state
@@ -197,7 +222,8 @@ echo
 echo "exposure of the service as systemd rates it, 0 to 10, lower is better: $(systemd-analyze security "$NAME" 2>/dev/null | sed -n 's/.*Overall exposure level[^:]*: *\([0-9.]*\).*/\1/p')"
 if [ "$FAILED" -gt 0 ]; then
   echo "$FAILED check(s) failed. The journal of this run:"
-  journalctl -u "$NAME" --since "@$since" --no-pager -n 40 2>&1 || true
+  # Without the lines that hold the token, should that be what failed.
+  journalctl -u "$NAME" --since "@$since" --no-pager -n 40 2>&1 | grep -vF -- "$token" || true
   exit 1
 fi
 echo "all checks passed"
