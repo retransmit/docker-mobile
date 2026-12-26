@@ -14,6 +14,7 @@ import 'package:docker_mobile/src/session/session_state.dart';
 import 'package:docker_mobile/src/session/transport_factory.dart';
 import 'package:docker_mobile/src/storage/credential_store.dart';
 import 'package:docker_mobile/src/storage/profile_store.dart';
+import 'package:docker_mobile/src/transport/timeouts.dart';
 
 import '../support/fake_session.dart';
 import '../support/fake_transport.dart';
@@ -96,6 +97,30 @@ class _HeldUpdateStore extends InMemoryProfileStore {
     await written.future;
     return super.update(profile);
   }
+}
+
+/// A daemon that leaves the next [silentPings] pings without an answer.
+class _SilentTransport extends FakeTransport {
+  int silent = 0;
+  @override
+  Future<http.Response> get(String path, {Map<String, String>? query}) {
+    if (path == '/_ping' && silent > 0) {
+      silent--;
+      return Completer<http.Response>().future;
+    }
+    return super.get(path, query: query);
+  }
+}
+
+class _SilentDaemon {
+  _SilentDaemon() {
+    transport
+      ..onGet('/_ping', (_) => http.Response('OK', 200))
+      ..onGet('/version', (_) => http.Response('{"Version":"27.0","ApiVersion":"1.46"}', 200))
+      ..onStream(RegExp(r'/events$'), (_) => StreamController<List<int>>().stream);
+  }
+  final transport = _SilentTransport();
+  set silentPings(int n) => transport.silent = n;
 }
 
 class _Harness {
@@ -821,6 +846,96 @@ void main() {
         connectThenLose(async, h, d3, profile: agentB);
         expect(h.s.status, SessionStatus.reconnecting);
         expect(h.s.attempt, 1);
+      });
+    });
+  });
+
+  test('a TLS server that is not trusted: the error says what to do', () {
+    fakeAsync((async) {
+      final d = FakeDaemon()
+        ..transport.throwOn('GET', '/_ping',
+            const HandshakeException('Handshake error in client', OSError('CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate', 1)));
+      final h = _Harness([d.transport]);
+      h.session.connect(const ConnectionProfile(id: 't', name: 'T', kind: ConnectionKind.tls,
+          tls: TlsCredentials(host: 'h', port: 2376, clientCertPem: 'c', clientKeyPem: 'k')));
+      async.flushMicrotasks();
+      expect(h.s.status, SessionStatus.disconnected);
+      expect(h.s.error!.message, contains('add the CA certificate'));
+    });
+  });
+
+  group('heartbeat', () {
+    int pings(FakeDaemon d) => d.transport.calls.where((c) => c.path == '/_ping').length;
+
+    test('a network that went away is noticed although the events stream is still open', () {
+      fakeAsync((async) {
+        final d = FakeDaemon(), d2 = FakeDaemon();
+        final h = _Harness([d.transport, d2.transport]);
+        h.session.connect(agentA);
+        async.flushMicrotasks();
+        async.elapse(kHeartbeatInterval);
+        expect(h.s.status, SessionStatus.connected);
+        d.transport.throwOn('GET', '/_ping', const SocketException('Network is unreachable'));
+        async.elapse(kHeartbeatInterval);
+        expect(h.s.status, SessionStatus.reconnecting);
+        // The network is back: everything on screen is read again.
+        async.elapse(const Duration(seconds: 1));
+        expect(h.s.status, SessionStatus.connected);
+        expect(h.s.transport, same(d2.transport));
+        expect(h.invalidator.calls, ['all']);
+        final before = pings(d2);
+        async.elapse(kHeartbeatInterval);
+        expect(pings(d2), before + 1);
+      });
+    });
+
+    test('no answer twice in a row is a lost connection, once is not', () {
+      fakeAsync((async) {
+        final d = _SilentDaemon();
+        final h = _Harness([d.transport, FakeDaemon().transport]);
+        h.session.connect(agentA);
+        async.flushMicrotasks();
+        d.silentPings = 1;
+        async.elapse(kHeartbeatInterval + kHeartbeatTimeout + const Duration(seconds: 1));
+        expect(h.s.status, SessionStatus.connected);
+        d.silentPings = 2;
+        async.elapse(kHeartbeatInterval + kHeartbeatTimeout + const Duration(seconds: 1));
+        expect(h.s.status, SessionStatus.connected);
+        async.elapse(kHeartbeatTimeout - const Duration(milliseconds: 1500));
+        expect(h.s.status, SessionStatus.reconnecting);
+      });
+    });
+
+    test('a daemon that answers with an error is there', () {
+      fakeAsync((async) {
+        final d = FakeDaemon();
+        final h = _Harness([d.transport]);
+        h.session.connect(agentA);
+        async.flushMicrotasks();
+        d.transport.onGet('/_ping', (_) => http.Response('{"message":"busy"}', 500));
+        async.elapse(kHeartbeatInterval * 3);
+        expect(h.s.status, SessionStatus.connected);
+      });
+    });
+
+    test('nothing is asked in the background or after a disconnect', () {
+      fakeAsync((async) {
+        final d = FakeDaemon();
+        final h = _Harness([d.transport]);
+        h.session.connect(agentA);
+        async.flushMicrotasks();
+        h.lifecycle.emit(AppLifecycleState.paused);
+        var before = pings(d);
+        async.elapse(kHeartbeatInterval * 4);
+        expect(pings(d), before);
+        h.lifecycle.emit(AppLifecycleState.resumed);
+        async.flushMicrotasks();
+        before = pings(d);
+        async.elapse(kHeartbeatInterval);
+        expect(pings(d), before + 1);
+        h.session.disconnect();
+        async.elapse(kHeartbeatInterval * 4);
+        expect(pings(d), before + 1);
       });
     });
   });
