@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:web_socket_channel/io.dart';
 
 import '../api/docker_error.dart';
+import 'server_identity.dart';
 import 'timeouts.dart';
 import 'transport.dart';
 
@@ -14,6 +15,10 @@ import 'transport.dart';
 class AgentTransport implements Transport {
   final Uri baseUri;
   final String token;
+
+  /// The agent's own certificate, checked on every connection; null when the
+  /// usual certificate rules are to hold, or for plain HTTP.
+  final String? pinnedFingerprint;
   final http.Client _client;
   final http.Client Function() _streamClientFactory;
 
@@ -34,16 +39,17 @@ class AgentTransport implements Transport {
   AgentTransport({
     required this.baseUri,
     required this.token,
+    this.pinnedFingerprint,
     http.Client? client,
     http.Client Function()? streamClientFactory,
     this.connectTimeout = kConnectTimeout,
     this.streamHeaderTimeout = kStreamHeaderTimeout,
     this.postStreamHeaderTimeout = kLongRequestTimeout,
-  })  : _client = client ?? _ioClient(connectTimeout),
-        _streamClientFactory = streamClientFactory ?? (() => _ioClient(connectTimeout));
+  })  : _client = client ?? _ioClient(baseUri, pinnedFingerprint, connectTimeout),
+        _streamClientFactory = streamClientFactory ?? (() => _ioClient(baseUri, pinnedFingerprint, connectTimeout));
 
-  static http.Client _ioClient(Duration connectTimeout) =>
-      IOClient(HttpClient()..connectionTimeout = connectTimeout);
+  static http.Client _ioClient(Uri origin, String? pin, Duration connectTimeout) =>
+      IOClient(agentHttpClient(origin, pin: pin, connectTimeout: connectTimeout));
 
   @override
   Future<http.Response> get(String path, {Map<String, String>? query}) {
@@ -135,21 +141,33 @@ class AgentTransport implements Transport {
     return _client.delete(uri, headers: {'Authorization': 'Bearer $token'});
   }
 
+  /// The address of a terminal. The port is always spelled out: Dart knows no
+  /// default port for ws and wss, and would connect to port 0.
+  @visibleForTesting
+  Uri terminalUri(String execId, {required int cols, required int rows}) => baseUri.replace(
+        scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',
+        port: baseUri.port,
+        path: '/exec/$execId/ws',
+        queryParameters: {'w': '$cols', 'h': '$rows'},
+      );
+
   @override
   Future<ExecChannel> execAttach(String execId, {required int cols, required int rows}) async {
-    final wsScheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
-    final uri = baseUri.replace(
-      scheme: wsScheme,
-      path: '/exec/$execId/ws',
-      queryParameters: {'w': '$cols', 'h': '$rows'},
-    );
-    final channel = IOWebSocketChannel.connect(
-      uri,
-      headers: {'Authorization': 'Bearer $token'},
-      connectTimeout: connectTimeout,
-    );
-    await channel.ready;
-    return _WebSocketExecChannel(channel);
+    final uri = terminalUri(execId, cols: cols, rows: rows);
+    // The socket leaves the client with the upgrade, which can then be closed.
+    final client = agentHttpClient(baseUri, pin: pinnedFingerprint, connectTimeout: connectTimeout);
+    try {
+      final channel = IOWebSocketChannel.connect(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+        connectTimeout: connectTimeout,
+        customClient: client,
+      );
+      await channel.ready;
+      return _WebSocketExecChannel(channel);
+    } finally {
+      client.close();
+    }
   }
 
   /// Closes the shared client and every stream still open on this transport.

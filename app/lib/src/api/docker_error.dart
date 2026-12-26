@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:http/http.dart' show ClientException;
 import 'package:web_socket_channel/web_socket_channel.dart' show WebSocketChannelException;
 
+import '../transport/server_identity.dart' show ServerIdentityException;
+
 enum DockerErrorKind { network, timeout, unauthorized, notFound, conflict, badRequest, server, cancelled, unknown }
 
 /// The single error type thrown by the API client and every transport.
@@ -42,6 +44,8 @@ class DockerError implements Exception {
     if (e is TimeoutException) {
       return DockerError(DockerErrorKind.timeout, 'Timed out waiting for the daemon', cause: e);
     }
+    // Not a matter of trying again: somebody has to look at it.
+    if (e is ServerIdentityException) return DockerError(DockerErrorKind.unauthorized, e.message, cause: e);
     if (e is SocketException) {
       final detail = e.osError?.message ?? e.message;
       return DockerError(DockerErrorKind.network,

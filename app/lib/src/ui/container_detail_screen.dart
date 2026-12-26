@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 import 'logs_screen.dart';
 import 'exec_screen.dart';
 import 'container_stats_screen.dart';
@@ -99,12 +100,12 @@ class _Body extends ConsumerWidget {
                   builder: (_) => LogsScreen(containerId: containerId, containerName: containerName))),
             )),
             const SizedBox(width: 8),
-            Expanded(child: FilledButton.tonalIcon(
+            Expanded(child: WriteGate(child: FilledButton.tonalIcon(
               icon: const Icon(Icons.terminal),
               label: const Text('Exec'),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => ExecScreen(containerId: containerId, containerName: containerName))),
-            )),
+            ))),
             const SizedBox(width: 8),
             Expanded(child: FilledButton.tonalIcon(
               icon: const Icon(Icons.monitor_heart),
@@ -141,7 +142,7 @@ class _Body extends ConsumerWidget {
         const SizedBox(height: 8),
         // Lifecycle actions (grouped under a titled Actions card)
         _InfoCard('Actions', [
-          Wrap(
+          WriteGate(child: Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
@@ -191,7 +192,7 @@ class _Body extends ConsumerWidget {
                 child: const Text('Remove'),
               ),
             ],
-          ),
+          )),
         ]),
       ],
     );

@@ -3,6 +3,10 @@
          this to the debug/profile manifests but NOT to the release (main) manifest, so it
          must be declared here or release builds fail every socket connect (errno=1). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Scanning the QR code of an agent. The app works without a camera: the
+         pairing code can be typed. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="Docker Mobile"
         android:name="${applicationName}"
@@ -28,6 +32,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The link that docker-mobile-agent pair shows. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="dockermobile" android:host="pair"/>
+            </intent-filter>
+            <!-- Links go through app_links, not to Flutter's own router. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

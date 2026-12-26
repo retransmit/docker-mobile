@@ -78,9 +78,9 @@ class FakeTransportFactory implements TransportFactory {
 /// A daemon behind a [FakeTransport]: answers /_ping and /version, and opens
 /// a fresh controllable events stream on every subscription.
 class FakeDaemon {
-  FakeDaemon({String apiVersion = '1.46', int pingStatus = 200}) {
+  FakeDaemon({String apiVersion = '1.46', int pingStatus = 200, String pingMessage = 'ping failed'}) {
     transport
-      ..onGet('/_ping', (_) => http.Response(pingStatus == 200 ? 'OK' : '{"message":"ping failed"}', pingStatus))
+      ..onGet('/_ping', (_) => http.Response(pingStatus == 200 ? 'OK' : '{"message":"$pingMessage"}', pingStatus))
       ..onGet('/version', (_) => http.Response(jsonEncode({'Version': '27.0', 'ApiVersion': apiVersion}), 200))
       ..onStream(RegExp(r'/events$'), (_) {
         final c = StreamController<List<int>>(

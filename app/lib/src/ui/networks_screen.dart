@@ -8,6 +8,7 @@ import 'network_detail_screen.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 
 class NetworksScreen extends ConsumerWidget {
   const NetworksScreen({super.key});
@@ -19,12 +20,12 @@ class NetworksScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Networks'),
         actions: [
-          IconButton(
+          WriteGate(child: IconButton(
             tooltip: 'Create',
             icon: const Icon(Icons.add),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetworkCreateSheet())),
-          ),
-          IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref)),
+          )),
+          WriteGate(child: IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(networksProvider)),
         ],
       ),

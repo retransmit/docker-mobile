@@ -39,6 +39,19 @@ void main() {
     expect(url.queryParameters, {'h': '24', 'w': '80'});
   });
 
+  test('a terminal uses the port of the agent, also a default one', () {
+    for (final (base, port) in [
+      ('https://nas', 443),
+      ('http://nas', 80),
+      ('https://nas:443', 443),
+      ('https://nas:8443', 8443),
+      ('https://[fd12::1]', 443),
+    ]) {
+      final uri = AgentTransport(baseUri: Uri.parse(base), token: 't').terminalUri('e', cols: 80, rows: 24);
+      expect((uri.scheme, uri.port), (base.startsWith('https') ? 'wss' : 'ws', port), reason: base);
+    }
+  });
+
   test('execAttach connects, echoes, and carries the bearer header', () async {
     // Local WebSocket echo server that records the handshake Authorization.
     String? auth;

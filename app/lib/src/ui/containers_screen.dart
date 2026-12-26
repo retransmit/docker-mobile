@@ -8,6 +8,7 @@ import 'create_container_screen.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 
 class ContainersScreen extends ConsumerWidget {
   const ContainersScreen({super.key});
@@ -25,13 +26,13 @@ class ContainersScreen extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: WriteGate(child: FloatingActionButton(
         tooltip: 'Create container',
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const CreateContainerScreen()),
         ),
         child: const Icon(Icons.add),
-      ),
+      )),
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         child: containers.when(

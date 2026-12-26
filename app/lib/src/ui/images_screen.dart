@@ -8,6 +8,7 @@ import 'pull_sheet.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 
 class ImagesScreen extends ConsumerWidget {
   const ImagesScreen({super.key});
@@ -22,16 +23,16 @@ class ImagesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Images'),
         actions: [
-          IconButton(
+          WriteGate(child: IconButton(
             tooltip: 'Pull',
             icon: const Icon(Icons.download),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PullSheet())),
-          ),
-          IconButton(
+          )),
+          WriteGate(child: IconButton(
             tooltip: 'Prune',
             icon: const Icon(Icons.cleaning_services),
             onPressed: () => _prune(context, ref),
-          ),
+          )),
           IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(imagesProvider)),
         ],
       ),

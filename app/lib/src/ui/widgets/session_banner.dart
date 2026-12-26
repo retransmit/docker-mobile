@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../connect/disconnect.dart';
+import '../../connect/pair_flow.dart';
 import '../../session/session_state.dart';
 import '../../state/providers.dart';
 
@@ -19,9 +20,19 @@ class SessionBanner extends ConsumerWidget {
         SessionStatus.disconnected || SessionStatus.connecting || SessionStatus.connected => false,
       };
 
+  /// Leaves the session first: it cannot come back, and with it this banner
+  /// goes.
+  Future<void> _pairAgain(BuildContext context, WidgetRef ref) async {
+    final profile = ref.read(sessionProvider).profile;
+    final navigator = navigatorKey?.currentState ?? Navigator.of(context);
+    await disconnect(context, ref, navigator: navigator);
+    if (navigator.mounted) await pairAndConnect(navigator.context, ref, replacing: profile);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (status, attempt, error) = ref.watch(sessionProvider.select((s) => (s.status, s.attempt, s.error)));
+    final (status, attempt, error, removed) =
+        ref.watch(sessionProvider.select((s) => (s.status, s.attempt, s.error, s.removedFromAgent)));
     final scheme = Theme.of(context).colorScheme;
     switch (status) {
       case SessionStatus.reconnecting:
@@ -84,8 +95,10 @@ class SessionBanner extends ConsumerWidget {
                     children: [
                       TextButton(
                         style: TextButton.styleFrom(foregroundColor: scheme.onErrorContainer),
-                        onPressed: () => ref.read(sessionProvider.notifier).retry(),
-                        child: const Text('Retry'),
+                        onPressed: removed
+                            ? () => _pairAgain(context, ref)
+                            : () => ref.read(sessionProvider.notifier).retry(),
+                        child: Text(removed ? 'Pair again' : 'Retry'),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(foregroundColor: scheme.onErrorContainer),

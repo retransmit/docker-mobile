@@ -117,6 +117,7 @@ void main() {
     await tester.pumpWidget(_wrap(store));
     await tester.enterText(find.widgetWithText(TextField, 'Name'), 'home');
     await tester.enterText(find.widgetWithText(TextField, 'Host / IP'), '10.0.0.2');
+    await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.pump();
     final saved = await store.list();
@@ -129,6 +130,7 @@ void main() {
     final store = InMemoryProfileStore();
     await tester.pumpWidget(_wrap(store));
     await tester.enterText(find.widgetWithText(TextField, 'Host / IP'), '10.0.0.2');
+    await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.pump();
     expect(find.textContaining('name'), findsOneWidget);

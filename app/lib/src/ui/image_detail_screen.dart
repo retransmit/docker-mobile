@@ -5,6 +5,7 @@ import '../state/providers.dart';
 import 'create_container_screen.dart';
 import 'route_is_open.dart';
 import 'widgets/error_view.dart';
+import 'widgets/write_gate.dart';
 
 class ImageDetailScreen extends ConsumerWidget {
   final String imageId;
@@ -49,7 +50,7 @@ class ImageDetailScreen extends ConsumerWidget {
             if (d.exposedPorts.isNotEmpty) Text('Exposed: ${d.exposedPorts.join(', ')}'),
             if (d.env.isNotEmpty) Text('Env: ${d.env.join('\n')}'),
             const Divider(height: 24),
-            Wrap(spacing: 8, children: [
+            WriteGate(child: Wrap(spacing: 8, children: [
               FilledButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => CreateContainerScreen(image: title)),
@@ -75,7 +76,7 @@ class ImageDetailScreen extends ConsumerWidget {
                 },
                 child: const Text('Remove'),
               ),
-            ]),
+            ])),
             const Divider(height: 24),
             const Text('History', style: TextStyle(fontWeight: FontWeight.bold)),
             ...history.maybeWhen(

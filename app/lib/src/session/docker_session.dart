@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,8 @@ import '../api/models/docker_event.dart';
 import '../api/models/system_info.dart';
 import '../storage/credential_store.dart';
 import '../storage/profile_store.dart';
+import '../transport/server_identity.dart';
+import '../transport/timeouts.dart';
 import '../transport/transport.dart';
 import 'events_hub.dart';
 import 'lifecycle_source.dart';
@@ -105,8 +108,8 @@ class DockerSession extends StateNotifier<SessionState> {
   /// Returns true when this attempt connected the session, and false when it
   /// failed (see `state.error`), was ignored because another attempt was
   /// already in flight, or was cancelled or superseded before it finished.
-  /// Throws only [HostKeyMismatchException] (and only while this attempt is
-  /// still current).
+  /// Throws only [HostKeyMismatchException] and [ServerIdentityException]
+  /// (and only while this attempt is still current): the user has to decide.
   Future<bool> connect(ConnectionProfile profile, {String? pinOverride}) async {
     if (state.status == SessionStatus.connecting) return false;
     _lifecycleSub ??= _lifecycle.changes.listen(_onLifecycle);
@@ -130,12 +133,12 @@ class DockerSession extends StateNotifier<SessionState> {
         await _closeQuietly(built.transport);
         return false;
       }
-      final probe = await _probe(built.transport);
+      final probe = await _probe(built.transport, profile);
       if (!_current(gen)) {
         await _closeQuietly(built.transport);
         return false;
       }
-      final pinned = await _persistPin(profile, pinOverride, built.presentedHostKey);
+      final pinned = await _persistLearned(profile, pinOverride, built.presentedHostKey, probe.role);
       if (!_current(gen)) {
         await _closeQuietly(built.transport);
         return false;
@@ -147,6 +150,7 @@ class DockerSession extends StateNotifier<SessionState> {
         transport: built.transport,
         apiVersion: probe.apiVersion,
         daemon: probe.daemon,
+        role: probe.role,
         warning: _warningFor(probe.daemon.apiVersion),
         attempt: 0,
       );
@@ -161,14 +165,16 @@ class DockerSession extends StateNotifier<SessionState> {
     } catch (e) {
       final t = built?.transport;
       if (t != null) await _closeQuietly(t);
-      if (_current(gen)) {
-        state = SessionState(
-          profile: profile,
-          sessionId: sessionId,
-          foreground: state.foreground,
-          error: DockerError.wrap(e),
-        );
-      }
+      if (!_current(gen)) return false;
+      final error = _explained(e, profile);
+      final identity = error.cause;
+      state = SessionState(
+        profile: profile,
+        sessionId: sessionId,
+        foreground: state.foreground,
+        error: identity is ServerIdentityException ? null : error,
+      );
+      if (identity is ServerIdentityException) throw identity;
       return false;
     }
   }
@@ -259,7 +265,18 @@ class DockerSession extends StateNotifier<SessionState> {
         await _closeQuietly(built.transport);
         return;
       }
-      final probe = await _probe(built.transport);
+      final probe = await _probe(built.transport, profile);
+      if (!_current(gen) || state.status != SessionStatus.reconnecting) {
+        await _closeQuietly(built.transport);
+        return;
+      }
+      var learned = profile;
+      try {
+        learned = await _persistLearned(profile, null, null, probe.role);
+      } catch (_) {
+        // The connection is fine. The role is in the state, and is saved the
+        // next time.
+      }
       if (!_current(gen) || state.status != SessionStatus.reconnecting) {
         await _closeQuietly(built.transport);
         return;
@@ -275,9 +292,11 @@ class DockerSession extends StateNotifier<SessionState> {
       _client = _clientFactory(built.transport, probe.apiVersion);
       state = state.copyWith(
         status: SessionStatus.connected,
+        profile: learned,
         transport: built.transport,
         apiVersion: probe.apiVersion,
         daemon: probe.daemon,
+        role: probe.role,
         attempt: 0,
         clearError: true,
       );
@@ -301,7 +320,7 @@ class DockerSession extends StateNotifier<SessionState> {
       final t = built?.transport;
       if (t != null) await _closeQuietly(t);
       if (!_current(gen) || state.status != SessionStatus.reconnecting) return;
-      final error = DockerError.wrap(e);
+      final error = _explained(e, profile);
       if (!error.retryable || state.attempt >= _policy.maxAttempts) {
         state = state.copyWith(status: SessionStatus.failed, error: error);
       } else {
@@ -362,24 +381,83 @@ class DockerSession extends StateNotifier<SessionState> {
     }
   }
 
-  Future<({String apiVersion, VersionInfo daemon})> _probe(Transport transport) async {
+  Future<({String apiVersion, VersionInfo daemon, AgentRole role})> _probe(
+      Transport transport, ConnectionProfile profile) async {
     final raw = _clientFactory(transport, null);
     await raw.ping();
     final daemon = await raw.getVersion();
-    return (apiVersion: negotiateApiVersion(daemon.apiVersion), daemon: daemon);
+    final agent = profile.agent;
+    final role = agent == null ? AgentRole.full : await _askRole(transport, agent.role);
+    return (apiVersion: negotiateApiVersion(daemon.apiVersion), daemon: daemon, role: role);
   }
 
-  /// Saves a first-use or newly trusted SSH host key into the profile.
-  Future<ConnectionProfile> _persistPin(
+  /// What the agent lets this phone do. An agent that does not know the
+  /// question is an older one, without levels; any other answer that says
+  /// nothing leaves it at what is [known].
+  Future<AgentRole> _askRole(Transport transport, AgentRole known) async {
+    final response = await transport.get('/agent/v1/whoami').timeout(kRequestTimeout);
+    if (response.statusCode == 401) throw DockerError.fromResponse(401, response.body);
+    if (response.statusCode == 404) return AgentRole.full;
+    if (response.statusCode != 200) return known;
+    try {
+      return AgentRole.parse(((jsonDecode(response.body) as Map)['device'] as Map)['role']);
+    } catch (_) {
+      return known;
+    }
+  }
+
+  /// The error for [e], in the words that fit what [profile] is.
+  DockerError _explained(Object e, ConnectionProfile profile) {
+    final error = DockerError.wrap(e);
+    final paired = profile.agent?.isDeviceToken ?? false;
+    // An agent takes the valid token of a phone also from an address it
+    // blocks. To a paired phone, being blocked means that it was removed. A
+    // proxy in front of the agent has its own reasons, and its own words.
+    final blocked = error.statusCode == 429 && error.message.contains('Too many failed attempts from this address');
+    if (paired && (error.statusCode == 401 || blocked)) {
+      return DockerError(error.kind, 'This phone was removed from the agent. Pair it again to use it.',
+          statusCode: 401, cause: error.cause);
+    }
+    if (blocked) {
+      return DockerError(error.kind, 'Too many failed attempts from this address. Try again in a few minutes.',
+          statusCode: 429, cause: error.cause);
+    }
+    final identity = error.cause;
+    // Paired with no certificate to remember means that the server had one
+    // this phone trusts by itself. If that is gone, there is nothing the user
+    // could compare: this is no question, it is an error.
+    if (identity is ServerIdentityException && identity.expected == null && paired) {
+      return const DockerError(DockerErrorKind.unauthorized,
+          'The certificate of the server is no longer one this phone trusts. Nothing was sent. '
+          'If the server was changed on purpose, pair again.');
+    }
+    if (identity is ServerIdentityException) {
+      return DockerError(error.kind, '${error.message}. Reconnect from the Connections screen to look into it.',
+          cause: error.cause);
+    }
+    return error;
+  }
+
+  /// Saves what this connect taught: a first-use or newly trusted SSH host
+  /// key, the newly trusted certificate of an agent, and the agent's [role]
+  /// for this phone.
+  Future<ConnectionProfile> _persistLearned(
     ConnectionProfile profile,
     String? pinOverride,
     String? presented,
+    AgentRole role,
   ) async {
+    final agent = profile.agent;
+    if (profile.kind == ConnectionKind.agent && agent != null) {
+      final newPin = pinOverride ?? agent.pinnedFingerprint;
+      if (newPin == agent.pinnedFingerprint && role == agent.role) return profile;
+      return _save(profile.copyWith(agent: agent.copyWith(pinnedFingerprint: newPin, role: role)));
+    }
     final ssh = profile.ssh;
     if (profile.kind != ConnectionKind.ssh || ssh == null) return profile;
     final newPin = pinOverride ?? ssh.pinnedHostKey ?? presented;
     if (newPin == null || newPin == ssh.pinnedHostKey) return profile;
-    final updated = profile.copyWith(
+    return _save(profile.copyWith(
       ssh: SshCredentials(
         host: ssh.host,
         port: ssh.port,
@@ -390,9 +468,12 @@ class DockerSession extends StateNotifier<SessionState> {
         passphrase: ssh.passphrase,
         pinnedHostKey: newPin,
       ),
-    );
+    ));
+  }
+
+  Future<ConnectionProfile> _save(ConnectionProfile updated) async {
     await _profiles.update(updated);
-    // The pin is stored whether or not this attempt is still wanted: the list has to show it.
+    // It is stored whether or not this attempt is still wanted: the list has to show it.
     if (mounted) _onProfilesChanged?.call();
     return updated;
   }

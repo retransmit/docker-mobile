@@ -25,7 +25,8 @@ class BuiltTransport {
 }
 
 /// Builds a live [Transport] from a saved profile. No UI: the caller decides
-/// what to do with a host-key mismatch.
+/// what to do with a host-key mismatch. The identity of an agent shows with
+/// the first request on its transport, not here.
 class TransportFactory {
   final SshConnection Function(SshCredentials) _sshConnectionFactory;
 
@@ -33,8 +34,8 @@ class TransportFactory {
       // ignore: prefer_initializing_formals
       : _sshConnectionFactory = sshConnectionFactory;
 
-  /// [pinOverride] replaces the stored SSH host-key pin (used after the user
-  /// trusts a changed key).
+  /// [pinOverride] replaces the stored pin, of an SSH host key or of an
+  /// agent's certificate (used after the user trusts a changed one).
   Future<BuiltTransport> build(ConnectionProfile profile, {String? pinOverride}) async {
     switch (profile.kind) {
       case ConnectionKind.agent:
@@ -45,7 +46,11 @@ class TransportFactory {
         } on FormatException catch (e) {
           throw DockerError(DockerErrorKind.badRequest, 'Invalid agent address: ${e.message}', cause: e);
         }
-        return BuiltTransport(AgentConnectionConfig(baseUri: uri, token: a.token).build());
+        return BuiltTransport(AgentConnectionConfig(
+          baseUri: uri,
+          token: a.token,
+          pinnedFingerprint: uri.scheme == 'https' ? pinOverride ?? a.pinnedFingerprint : null,
+        ).build());
       case ConnectionKind.tls:
         final t = profile.tls!;
         try {

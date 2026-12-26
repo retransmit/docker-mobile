@@ -34,13 +34,64 @@ class TlsCredentials {
       );
 }
 
+/// What an agent lets this phone do.
+enum AgentRole {
+  full,
+  readonly;
+
+  /// An agent that says nothing, or something new, gets the app without
+  /// limits: it is the agent that refuses, the app only shows it early.
+  static AgentRole parse(Object? value) => value == 'readonly' ? readonly : full;
+}
+
 class AgentCredentials {
   final String baseUri;
   final String token;
-  const AgentCredentials({required this.baseUri, required this.token});
-  Map<String, dynamic> toJson() => {'baseUri': baseUri, 'token': token};
-  factory AgentCredentials.fromJson(Map<String, dynamic> json) =>
-      AgentCredentials(baseUri: json['baseUri'] as String, token: json['token'] as String? ?? '');
+
+  /// The agent's own certificate, by fingerprint; null when the agent has
+  /// none (plain HTTP, or a proxy with a certificate checked as usual).
+  final String? pinnedFingerprint;
+  final AgentRole role;
+
+  /// What the agent calls this phone, when the token came from pairing.
+  final String? deviceId;
+
+  const AgentCredentials({
+    required this.baseUri,
+    required this.token,
+    this.pinnedFingerprint,
+    this.role = AgentRole.full,
+    this.deviceId,
+  });
+
+  /// The token belongs to this phone alone and can be revoked on the agent.
+  bool get isDeviceToken => token.startsWith('dm1.');
+
+  bool get isEncrypted => baseUri.startsWith('https:');
+
+  AgentCredentials copyWith({String? pinnedFingerprint, AgentRole? role}) => AgentCredentials(
+        baseUri: baseUri,
+        token: token,
+        pinnedFingerprint: pinnedFingerprint ?? this.pinnedFingerprint,
+        role: role ?? this.role,
+        deviceId: deviceId,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'baseUri': baseUri,
+        'token': token,
+        'pinnedFingerprint': pinnedFingerprint,
+        'role': role.name,
+        'deviceId': deviceId,
+      };
+
+  factory AgentCredentials.fromJson(Map<String, dynamic> json) => AgentCredentials(
+        baseUri: json['baseUri'] as String,
+        token: json['token'] as String? ?? '',
+        pinnedFingerprint: json['pinnedFingerprint'] as String?,
+        role: AgentRole.parse(json['role']),
+        deviceId: json['deviceId'] as String?,
+      );
 }
 
 enum SshAuthMethod { password, key }

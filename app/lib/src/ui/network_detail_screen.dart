@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/providers.dart';
 import 'route_is_open.dart';
 import 'widgets/error_view.dart';
+import 'widgets/write_gate.dart';
 
 class NetworkDetailScreen extends ConsumerWidget {
   final String networkId;
@@ -43,7 +44,7 @@ class NetworkDetailScreen extends ConsumerWidget {
                 for (final e in d.options.entries) Text('${e.key} = ${e.value}'),
               ],
               const SizedBox(height: 16),
-              ElevatedButton(
+              WriteGate(child: ElevatedButton(
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   final ok = await showDialog<bool>(
@@ -69,7 +70,7 @@ class NetworkDetailScreen extends ConsumerWidget {
                   }
                 },
                 child: const Text('Remove'),
-              ),
+              )),
             ],
           );
         },

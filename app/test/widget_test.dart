@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:docker_mobile/main.dart';
 import 'package:docker_mobile/src/api/docker_error.dart';
+import 'package:docker_mobile/src/connect/pair_flow.dart';
 import 'package:docker_mobile/src/session/reconnect_policy.dart';
 import 'package:docker_mobile/src/session/session_state.dart';
 import 'package:docker_mobile/src/state/providers.dart';
@@ -31,6 +32,7 @@ Future<void> _pumpApp(WidgetTester tester, {ProfileStore? profiles, List<Overrid
       overrides: [
         profileStoreProvider.overrideWithValue(profiles ?? InMemoryProfileStore()),
         settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+        openedLinksProvider.overrideWithValue(const Stream.empty()),
         ...overrides,
       ],
       child: const DockerMobileApp(),
@@ -185,6 +187,7 @@ void main() {
       unorderedEquals([
         'GET /_ping',
         'GET /version',
+        'GET /agent/v1/whoami',
         'STREAM /v1.45/events',
         'GET /v1.45/containers/json',
         'GET /v1.45/images/json',
