@@ -175,3 +175,22 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  # The app's own code against the agent of the same commit, in front of the
+  # Docker daemon of this machine: pairing, a terminal, a read-only phone and
+  # a phone that was removed.
+  end-to-end:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.2
+      - name: The agent
+        run: docker build -q -f agent/Dockerfile -t docker-mobile-agent:e2e .
+      - name: The app against it
+        run: app/e2e/run.sh docker-mobile-agent:e2e
