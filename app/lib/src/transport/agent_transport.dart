@@ -44,11 +44,11 @@ class AgentTransport implements Transport {
     this.connectTimeout = kConnectTimeout,
     this.streamHeaderTimeout = kStreamHeaderTimeout,
     this.postStreamHeaderTimeout = kLongRequestTimeout,
-  })  : _client = client ?? _ioClient(pinnedFingerprint, connectTimeout),
-        _streamClientFactory = streamClientFactory ?? (() => _ioClient(pinnedFingerprint, connectTimeout));
+  })  : _client = client ?? _ioClient(baseUri, pinnedFingerprint, connectTimeout),
+        _streamClientFactory = streamClientFactory ?? (() => _ioClient(baseUri, pinnedFingerprint, connectTimeout));
 
-  static http.Client _ioClient(String? pin, Duration connectTimeout) =>
-      IOClient(agentHttpClient(pin: pin, connectTimeout: connectTimeout));
+  static http.Client _ioClient(Uri origin, String? pin, Duration connectTimeout) =>
+      IOClient(agentHttpClient(origin, pin: pin, connectTimeout: connectTimeout));
 
   @override
   Future<http.Response> get(String path, {Map<String, String>? query}) {
@@ -149,7 +149,7 @@ class AgentTransport implements Transport {
       queryParameters: {'w': '$cols', 'h': '$rows'},
     );
     // The socket leaves the client with the upgrade, which can then be closed.
-    final client = agentHttpClient(pin: pinnedFingerprint, connectTimeout: connectTimeout);
+    final client = agentHttpClient(baseUri, pin: pinnedFingerprint, connectTimeout: connectTimeout);
     try {
       final channel = IOWebSocketChannel.connect(
         uri,

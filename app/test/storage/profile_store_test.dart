@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:docker_mobile/src/storage/credential_store.dart';
 import 'package:docker_mobile/src/storage/profile_store.dart';
@@ -41,5 +42,19 @@ void main() {
     await store.delete('2');
     final ids = (await store.list()).map((p) => p.id).toList();
     expect(ids, ['1']);
+  });
+
+  test('changes made at the same time do not lose each other', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = SecureProfileStore();
+    await store.add(_agent('1', 'A'));
+    await Future.wait([
+      store.add(_agent('2', 'B')),
+      store.update(_agent('1', 'A2')),
+      store.add(_agent('3', 'C')),
+      store.delete('2'),
+    ]);
+    expect((await store.list()).map((p) => p.name), ['A2', 'C']);
   });
 }

@@ -186,12 +186,65 @@ void main() {
     app.links.add(_link);
     await tester.pumpAndSettle();
     expect(find.byType(PairScreen), findsOneWidget);
+    expect(find.textContaining('A link opened this'), findsOneWidget);
     // Another one while the user is reading changes nothing.
     app.links.add(_link.replaceFirst('nas.lan', 'evil.lan'));
     await tester.pumpAndSettle();
     expect(find.text('nas.lan:8443'), findsOneWidget);
     expect(find.textContaining('evil'), findsNothing);
     expect(app.requests, isEmpty);
+  });
+
+  testWidgets('a link cannot cover a pairing that the user started', (tester) async {
+    final app = _App();
+    await app.start(tester, daemons: [FakeDaemon().transport]);
+    final evil = _link.replaceFirst('nas.lan', 'evil.lan');
+    await _tap(tester, find.byType(FloatingActionButton));
+    await _tap(tester, find.text('Scan QR code'));
+    app.links.add(evil);
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsNothing);
+    app.scan(_link);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A link opened this'), findsNothing);
+    app.links.add(evil);
+    await tester.pumpAndSettle();
+    await _tap(tester, _pairButton());
+    expect(app.requests.single.host, 'nas.lan');
+  });
+
+  testWidgets('a token that arrives when the screen is gone is saved all the same', (tester) async {
+    final answer = Completer<AgentCredentials>();
+    final app = _App()..pair = (_) => answer.future;
+    await app.start(tester);
+    app.links.add(_link);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(_pairButton());
+    await tester.pumpAndSettle();
+    await tester.tap(_pairButton());
+    await tester.pump();
+    tester.state<NavigatorState>(find.byType(Navigator).first).popUntil((r) => r.isFirst);
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsNothing);
+    answer.complete(const AgentCredentials(baseUri: 'https://nas.lan:8443', token: 'dm1.late.x', pinnedFingerprint: 'F'));
+    await tester.pumpAndSettle();
+    expect((await app.store.list()).single.agent!.token, 'dm1.late.x');
+    expect(find.text('nas'), findsOneWidget);
+  });
+
+  testWidgets('pairing again says when the code is of another agent, and takes its port', (tester) async {
+    final app = _App();
+    const saved = ConnectionProfile(id: 'o', name: 'Old', kind: ConnectionKind.agent,
+        agent: AgentCredentials(baseUri: 'https://nas.lan', token: 'dm1.a.b', pinnedFingerprint: 'X'));
+    await app.start(tester, saved: const [saved]);
+    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.text('Pair again'));
+    expect(tester.widget<TextField>(_field('Port')).controller!.text, '443');
+    await _tap(tester, find.byTooltip('Scan QR code'));
+    app.scan('dockermobile://pair?v=1&c=K7QM2XPA9TRC&f=$_f&p=9999');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('another agent than the one saved as "Old"'), findsOneWidget);
+    expect(tester.widget<TextField>(_field('Port')).controller!.text, '9999');
   });
 
   testWidgets('a link while connected: the old connection ends only when the new one is there', (tester) async {
@@ -264,13 +317,16 @@ void main() {
       Object stranger() =>
           (FakeDaemon()..transport.throwOn('GET', '/_ping', ServerIdentityException('NEW', expected: expected))).transport;
       final app = _App();
-      await app.start(tester, saved: const [_old], daemons: [stranger(), stranger(), FakeDaemon().transport]);
+      // Only a connection that was entered by hand gets the first-use question.
+      final saved = _old.copyWith(
+          agent: AgentCredentials(baseUri: _old.agent!.baseUri, token: 'shared', pinnedFingerprint: expected));
+      await app.start(tester, saved: [saved], daemons: [stranger(), stranger(), FakeDaemon().transport]);
       await _tap(tester, find.text('Old'));
       expect(find.text(title), findsOneWidget);
       expect(find.text('SHA256:NEW'), findsOneWidget);
       await _tap(tester, find.text('Cancel'));
       expect(app.factory.builds, 1);
-      expect((await app.store.list()).single.agent!.pinnedFingerprint, 'X');
+      expect((await app.store.list()).single.agent!.pinnedFingerprint, expected);
       await _tap(tester, find.text('Old'));
       await _tap(tester, find.text(yes));
       expect(app.factory.pinOverrides, [null, null, 'NEW']);
@@ -305,6 +361,13 @@ void main() {
 
     var a = await edit('Host / IP', 'other.lan');
     expect((a.baseUri, a.pinnedFingerprint, a.role), ('https://other.lan:9443', 'X', AgentRole.readonly));
+    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.text('Edit'));
+    await _tap(tester, find.byType(SwitchListTile));
+    await _tap(tester, find.text('Save'));
+    a = (await app.store.list()).single.agent!;
+    expect(a.baseUri, startsWith('http:'));
+    expect(a.pinnedFingerprint, 'X', reason: 'switching TLS off and on must not forget the agent');
     a = await edit('Token', 'another');
     expect((a.pinnedFingerprint, a.role, a.deviceId), ('X', AgentRole.full, null));
   });

@@ -88,6 +88,19 @@ class SecureProfileStore implements ProfileStore {
   final FlutterSecureStorage _storage;
   SecureProfileStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
 
+  /// Changes run one after the other: each reads everything and writes it
+  /// back, and two at once would lose one.
+  Future<void> _last = Future.value();
+  Future<void> _change(void Function(List<ConnectionProfile> profiles) change) {
+    final done = _last.then((_) async {
+      final ps = await _read();
+      change(ps);
+      await _write(ps);
+    });
+    _last = done.then((_) {}, onError: (_) {});
+    return done;
+  }
+
   Future<List<ConnectionProfile>> _read() async {
     final v = await _storage.read(key: _key);
     if (v == null) return [];
@@ -100,22 +113,12 @@ class SecureProfileStore implements ProfileStore {
   @override
   Future<List<ConnectionProfile>> list() => _read();
   @override
-  Future<void> add(ConnectionProfile profile) async {
-    final ps = await _read();
-    ps.add(profile);
-    await _write(ps);
-  }
+  Future<void> add(ConnectionProfile profile) => _change((ps) => ps.add(profile));
   @override
-  Future<void> update(ConnectionProfile profile) async {
-    final ps = await _read();
-    final i = ps.indexWhere((p) => p.id == profile.id);
-    if (i >= 0) ps[i] = profile;
-    await _write(ps);
-  }
+  Future<void> update(ConnectionProfile profile) => _change((ps) {
+        final i = ps.indexWhere((p) => p.id == profile.id);
+        if (i >= 0) ps[i] = profile;
+      });
   @override
-  Future<void> delete(String id) async {
-    final ps = await _read();
-    ps.removeWhere((p) => p.id == id);
-    await _write(ps);
-  }
+  Future<void> delete(String id) => _change((ps) => ps.removeWhere((p) => p.id == id));
 }

@@ -8,6 +8,7 @@ import 'events_screen.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 
 String _humanSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
@@ -129,15 +130,17 @@ class SystemScreen extends ConsumerWidget {
                 padding: const EdgeInsets.all(16),
                 child: SizedBox(
                   width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => _prune(context, ref),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.cleaning_services),
-                        SizedBox(width: 8),
-                        Text('System prune'),
-                      ],
+                  child: WriteGate(
+                    child: ElevatedButton(
+                      onPressed: () => _prune(context, ref),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.cleaning_services),
+                          SizedBox(width: 8),
+                          Text('System prune'),
+                        ],
+                      ),
                     ),
                   ),
                 ),

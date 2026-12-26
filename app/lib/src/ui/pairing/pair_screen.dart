@@ -26,10 +26,13 @@ final pairProvider = Provider<PairFunction>((ref) => pairWithAgent);
 /// Saves the connection and returns it. [replacing] is the connection that is
 /// paired again.
 class PairScreen extends ConsumerStatefulWidget {
-  const PairScreen({super.key, this.link, this.replacing});
+  const PairScreen({super.key, this.link, this.replacing, this.fromOutside = false});
 
   final PairingLink? link;
   final ConnectionProfile? replacing;
+
+  /// Another app or a web page opened [link], not the user's own scan.
+  final bool fromOutside;
 
   @override
   ConsumerState<PairScreen> createState() => _PairScreenState();
@@ -51,10 +54,15 @@ class _PairScreenState extends ConsumerState<PairScreen> {
   AgentCredentials? _paired;
   bool _waiting = false;
   Timer? _wait;
+  late final PairingInProgress _inProgress = ref.read(pairingInProgressProvider);
+
+  /// The address in the link can be used as it is.
+  bool get _addressSettled => _link?.host != null && hostProblem(_link!.host!) == null;
 
   @override
   void initState() {
     super.initState();
+    _inProgress.screens++;
     final old = widget.replacing;
     final uri = Uri.tryParse(old?.agent?.baseUri ?? '');
     if (old != null) {
@@ -66,7 +74,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
         _security = PairingSecurity.proxy;
       }
     }
-    _port.text = '${uri != null && uri.hasPort ? uri.port : _security.defaultPort}';
+    _port.text = '${uri != null && uri.host.isNotEmpty ? uri.port : _security.defaultPort}';
     _useLink();
   }
 
@@ -78,7 +86,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     if (link.host != null) {
       _host.text = link.host!;
       _port.text = '${link.port ?? link.security.defaultPort}';
-    } else if (widget.replacing == null) {
+    } else if (widget.replacing == null || link.port != null) {
       _port.text = '${link.port ?? link.security.defaultPort}';
     }
     if (_name.text.isEmpty) _name.text = link.name;
@@ -86,6 +94,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
 
   @override
   void dispose() {
+    _inProgress.screens--;
     _wait?.cancel();
     for (final c in [_host, _port, _code, _name, _device]) {
       c.dispose();
@@ -143,9 +152,12 @@ class _PairScreenState extends ConsumerState<PairScreen> {
       _busy = true;
       _error = null;
     });
+    // Taken now: the agent gives the token out once, and it is saved also
+    // when this screen is gone by the time it arrives.
+    final save = _saver();
     try {
       final agent = _paired ??= await ref.read(pairProvider)(request!);
-      final saved = await _save(agent);
+      final saved = await save(agent);
       if (!mounted) return;
       closeRoute(context, saved);
     } on PairingException catch (e) {
@@ -166,21 +178,32 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     }
   }
 
-  Future<ConnectionProfile> _save(AgentCredentials agent) async {
+  Future<ConnectionProfile> Function(AgentCredentials agent) _saver() {
+    final container = ProviderScope.containerOf(context, listen: false);
     final store = ref.read(profileStoreProvider);
     final old = widget.replacing;
-    var name = _name.text.trim();
-    if (name.isEmpty) name = Uri.parse(agent.baseUri).host;
-    final ConnectionProfile profile;
-    if (old != null) {
-      profile = old.copyWith(name: name, agent: agent);
-      await store.update(profile);
-    } else {
-      profile = ConnectionProfile(id: newProfileId(), name: name, kind: ConnectionKind.agent, agent: agent);
-      await store.add(profile);
-    }
-    if (mounted) ref.invalidate(profilesProvider);
-    return profile;
+    final name = _name.text.trim();
+    return (agent) async {
+      final shown = name.isEmpty ? Uri.parse(agent.baseUri).host : name;
+      final ConnectionProfile profile;
+      if (old != null) {
+        profile = old.copyWith(name: shown, agent: agent);
+        await store.update(profile);
+      } else {
+        profile = ConnectionProfile(id: newProfileId(), name: shown, kind: ConnectionKind.agent, agent: agent);
+        await store.add(profile);
+      }
+      container.invalidate(profilesProvider);
+      return profile;
+    };
+  }
+
+  /// Said when the code is of another agent than the one that is paired again.
+  String? get _anotherAgent {
+    final known = widget.replacing?.agent?.pinnedFingerprint, shown = _link?.fingerprint;
+    if (known == null || shown == null || known == shown) return null;
+    return 'This is another agent than the one saved as "${widget.replacing!.name}", or that one was set up anew. '
+        'Pairing replaces the saved connection.';
   }
 
   @override
@@ -211,7 +234,20 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                 padding: EdgeInsets.only(bottom: 16),
                 child: Text('Run "docker-mobile-agent pair" on the server. It shows an address and a code.'),
               ),
-            if (link?.host != null)
+            if (widget.fromOutside && link != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(
+                  'A link opened this. Go on only if you just ran "docker-mobile-agent pair" on your own server.',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ),
+            if (_anotherAgent != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(_anotherAgent!, style: TextStyle(color: theme.colorScheme.error)),
+              ),
+            if (_addressSettled)
               _Fact('Address', '${_host.text}:${_port.text}')
             else ...[
               AppTextField(controller: _host, label: 'Host / IP', icon: Icons.dns),

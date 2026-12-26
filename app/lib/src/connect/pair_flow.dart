@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../pairing/pairing_link.dart';
 import '../storage/profile_store.dart';
 import '../ui/pairing/pair_screen.dart';
+import '../ui/pairing/scan_screen.dart';
 import 'connection_launcher.dart';
 import 'disconnect.dart';
 
@@ -18,9 +19,10 @@ Future<void> pairAndConnect(BuildContext context, WidgetRef ref,
   if (saved != null && context.mounted) await _connectInstead(context, ref, saved);
 }
 
-Future<ConnectionProfile?> _openPairing(BuildContext context, {PairingLink? link, ConnectionProfile? replacing}) =>
+Future<ConnectionProfile?> _openPairing(BuildContext context,
+        {PairingLink? link, ConnectionProfile? replacing, bool fromOutside = false}) =>
     Navigator.of(context).push<ConnectionProfile>(
-      MaterialPageRoute(builder: (_) => PairScreen(link: link, replacing: replacing)),
+      MaterialPageRoute(builder: (_) => PairScreen(link: link, replacing: replacing, fromOutside: fromOutside)),
     );
 
 /// Connects to [profile], leaving the connection that is up.
@@ -47,7 +49,6 @@ class PairLinkHost extends ConsumerStatefulWidget {
 
 class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   StreamSubscription<String>? _sub;
-  bool _open = false;
 
   @override
   void initState() {
@@ -62,8 +63,9 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   }
 
   Future<void> _onLink(String text) async {
-    // One at a time: a second link must not slip in under the user's finger.
-    if (!mounted || _open || !PairingLink.looksLikeOne(text)) return;
+    if (!mounted || !PairingLink.looksLikeOne(text)) return;
+    // Nothing may slip in under the user's finger.
+    if (ref.read(pairingInProgressProvider).screens > 0) return;
     final PairingLink link;
     try {
       link = PairingLink.parse(text);
@@ -71,13 +73,7 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
-    _open = true;
-    final ConnectionProfile? saved;
-    try {
-      saved = await _openPairing(context, link: link);
-    } finally {
-      _open = false;
-    }
+    final saved = await _openPairing(context, link: link, fromOutside: true);
     if (saved != null && mounted) await _connectInstead(context, ref, saved);
   }
 

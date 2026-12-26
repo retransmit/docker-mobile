@@ -91,7 +91,8 @@ class _AgentFormState extends ConsumerState<AgentForm> with ProfileFormSave<Agen
         token: _token.text,
         // Kept also for another address: an agent that moved has the same
         // identity, and for one that has not the user is asked.
-        pinnedFingerprint: _useTls ? old?.pinnedFingerprint : null,
+        // Over plain HTTP it has no use, and waits for the switch to go back.
+        pinnedFingerprint: old?.pinnedFingerprint,
         role: samePhone ? old.role : AgentRole.full,
         deviceId: samePhone ? old.deviceId : null,
       ),

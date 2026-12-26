@@ -23,7 +23,9 @@ enum PairingSecurity {
 class PairingLink {
   final PairingSecurity security;
 
-  /// Null when the agent knows no address of its own: the user is asked.
+  /// Null when the agent knows no address of its own: the user is asked. It
+  /// can be a name with letters beyond ASCII, which [hostProblem] turns down:
+  /// then the user is asked as well.
   final String? host;
   final int? port;
 
@@ -88,7 +90,7 @@ class PairingLink {
     }
 
     final host = field('h');
-    if (host != null && hostProblem(host) != null) throw broken;
+    if (host != null && hostProblem(host.replaceAll(RegExp(r'[^\x00-\x7F]'), 'x')) != null) throw broken;
     final portText = field('p');
     final port = portText == null ? null : parsePort(portText);
     if (portText != null && port == null) throw broken;

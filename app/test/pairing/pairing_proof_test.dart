@@ -46,6 +46,12 @@ void main() {
     }
   });
 
+  test('a host name beyond ASCII is passed on to be asked about', () {
+    final host = PairingLink.parse('dockermobile://pair?v=1&c=K7QM2XPA9TRC&f=${'A' * 43}&h=b%C3%BCcher.de&p=8443').host!;
+    expect(host, 'b\u00fccher.de');
+    expect(hostProblem(host), contains('xn--'));
+  });
+
   test('a link that is not exactly right is refused', () {
     final f = 'A' * 43;
     const c = 'c=K7QM2XPA9TRC';

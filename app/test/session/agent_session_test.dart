@@ -69,6 +69,20 @@ void main() {
     expect(factory.builds, 1);
   });
 
+  test('a removed phone is told so also once the agent blocks its address', () async {
+    final (session, _, _) = await _session([FakeDaemon(pingStatus: 429).transport]);
+    await session.connect(_paired);
+    expect(session.state.removedFromAgent, isTrue);
+  });
+
+  test('a phone paired through a proxy is never asked to trust another certificate', () async {
+    const proxied = ConnectionProfile(id: 'a', name: 'A', kind: ConnectionKind.agent,
+        agent: AgentCredentials(baseUri: 'https://a', token: 'dm1.0a1b2c3d.x'));
+    final (session, _, _) = await _session([_stranger(expected: null).transport], profile: proxied);
+    expect(await session.connect(proxied), isFalse);
+    expect(session.state.error!.message, contains('no longer one this phone trusts'));
+  });
+
   test('a phone removed while connected ends as failed', () async {
     final first = FakeDaemon();
     final (session, _, factory) = await _session([first.transport, FakeDaemon(pingStatus: 401).transport]);
@@ -102,6 +116,19 @@ void main() {
     expect(factory.pinOverrides, [null, 'NEW']);
     expect((await store.list()).single.agent!.pinnedFingerprint, 'NEW');
     expect(session.state.profile!.agent!.pinnedFingerprint, 'NEW');
+  });
+
+  test('a level that changed is noticed and kept on a reconnect', () async {
+    final first = FakeDaemon();
+    final (session, store, _) =
+        await _session([first.transport, _agent(200, '{"device":{"role":"readonly"}}').transport]);
+    await session.connect(_paired);
+    await pumpEventQueue();
+    await first.events.close();
+    await pumpEventQueue();
+    expect(session.state.status, SessionStatus.connected);
+    expect(session.state.readOnly, isTrue);
+    expect((await store.list()).single.agent!.role, AgentRole.readonly);
   });
 
   test('during a reconnect another identity fails the session and is never trusted', () async {

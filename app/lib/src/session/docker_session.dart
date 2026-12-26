@@ -270,6 +270,11 @@ class DockerSession extends StateNotifier<SessionState> {
         await _closeQuietly(built.transport);
         return;
       }
+      final learned = await _persistLearned(profile, null, null, probe.role);
+      if (!_current(gen) || state.status != SessionStatus.reconnecting) {
+        await _closeQuietly(built.transport);
+        return;
+      }
       final old = state.transport;
       // Recovered only once the events stream has stayed up for the cap.
       _unsettled = state.attempt;
@@ -281,6 +286,7 @@ class DockerSession extends StateNotifier<SessionState> {
       _client = _clientFactory(built.transport, probe.apiVersion);
       state = state.copyWith(
         status: SessionStatus.connected,
+        profile: learned,
         transport: built.transport,
         apiVersion: probe.apiVersion,
         daemon: probe.daemon,
@@ -397,11 +403,27 @@ class DockerSession extends StateNotifier<SessionState> {
   /// The error for [e], in the words that fit what [profile] is.
   DockerError _explained(Object e, ConnectionProfile profile) {
     final error = DockerError.wrap(e);
-    if (error.statusCode == 401 && (profile.agent?.isDeviceToken ?? false)) {
+    final paired = profile.agent?.isDeviceToken ?? false;
+    // An agent takes the valid token of a phone also from an address it
+    // blocks. To a paired phone, being blocked means that it was removed.
+    if (paired && (error.statusCode == 401 || error.statusCode == 429)) {
       return DockerError(error.kind, 'This phone was removed from the agent. Pair it again to use it.',
           statusCode: 401, cause: error.cause);
     }
-    if (error.cause is ServerIdentityException) {
+    if (error.statusCode == 429) {
+      return DockerError(error.kind, 'Too many failed attempts from this address. Try again in a few minutes.',
+          statusCode: 429, cause: error.cause);
+    }
+    final identity = error.cause;
+    // Paired with no certificate to remember means that the server had one
+    // this phone trusts by itself. If that is gone, there is nothing the user
+    // could compare: this is no question, it is an error.
+    if (identity is ServerIdentityException && identity.expected == null && paired) {
+      return const DockerError(DockerErrorKind.unauthorized,
+          'The certificate of the server is no longer one this phone trusts. Nothing was sent. '
+          'If the server was changed on purpose, pair again.');
+    }
+    if (identity is ServerIdentityException) {
       return DockerError(error.kind, '${error.message}. Reconnect from the Connections screen to look into it.',
           cause: error.cause);
     }

@@ -9,6 +9,15 @@ import '../route_is_open.dart';
 /// (overridden with a fake in tests).
 final scannerProvider = Provider<Widget Function(void Function(String text) onText)>((ref) => _CameraScanner.new);
 
+/// Counts the screens on which the user is pairing. While there is one, a
+/// link from outside must not put another over it: the tap meant for the
+/// first would go to the second.
+class PairingInProgress {
+  int screens = 0;
+}
+
+final pairingInProgressProvider = Provider<PairingInProgress>((ref) => PairingInProgress());
+
 /// Scans the QR code that `docker-mobile-agent pair` shows and returns its
 /// [PairingLink].
 class ScanScreen extends ConsumerStatefulWidget {
@@ -21,6 +30,19 @@ class ScanScreen extends ConsumerStatefulWidget {
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   String? _problem;
   bool _done = false;
+  late final PairingInProgress _inProgress = ref.read(pairingInProgressProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _inProgress.screens++;
+  }
+
+  @override
+  void dispose() {
+    _inProgress.screens--;
+    super.dispose();
+  }
 
   void _onText(String text) {
     if (_done || !mounted) return;

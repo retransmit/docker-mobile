@@ -38,6 +38,7 @@ void main() {
   group('a pinned agent', () {
     late List<String> seen;
     late HttpServer server;
+    Uri? away;
     Future<AgentTransport> against(String chain, String key) async {
       seen = [];
       server = await serveTls(chain, key, (r) async {
@@ -47,7 +48,7 @@ void main() {
           return;
         }
         if (r.uri.path == '/away') {
-          await r.response.redirect(Uri.parse('http://127.0.0.1:1/'));
+          await r.response.redirect(away!);
           return;
         }
         r.response.write('hello');
@@ -92,9 +93,25 @@ void main() {
       });
     }
 
-    test('cannot send the phone to a place that is not encrypted', () async {
+    test('cannot send the phone anywhere else', () async {
+      final reached = <String>[];
+      final plain = await HttpServer.bind('127.0.0.1', 0);
+      final same = await serveTls(agentCert, agentKey, (r) {
+        reached.add('tls');
+        r.response.close();
+      });
+      addTearDown(() => plain.close(force: true));
+      addTearDown(() => same.close(force: true));
+      plain.listen((r) {
+        reached.add('plain');
+        r.response.close();
+      });
       final t = await against(agentCert, agentKey);
-      await expectLater(t.get('/away'), throwsA(anything));
+      for (final to in ['http://127.0.0.1:${plain.port}/', 'https://127.0.0.1:${same.port}/']) {
+        away = Uri.parse(to);
+        await expectLater(t.get('/away'), throwsA(predicate((e) => '$e'.contains('another address'))));
+      }
+      expect(reached, isEmpty);
     });
   });
 

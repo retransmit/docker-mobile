@@ -8,6 +8,7 @@ import 'package:docker_mobile/src/ui/image_detail_screen.dart';
 import 'package:docker_mobile/src/ui/images_screen.dart';
 import 'package:docker_mobile/src/ui/network_detail_screen.dart';
 import 'package:docker_mobile/src/ui/networks_screen.dart';
+import 'package:docker_mobile/src/ui/system_screen.dart';
 import 'package:docker_mobile/src/ui/volume_detail_screen.dart';
 import 'package:docker_mobile/src/ui/volumes_screen.dart';
 import 'package:docker_mobile/src/ui/widgets/write_gate.dart';
@@ -21,6 +22,7 @@ import '../support/stub_session.dart';
 
 FakeTransport _daemon({String state = 'running'}) => FakeTransport()
   ..onGet(RegExp(r'json$|networks$|volumes$'), (_) => http.Response('[]', 200))
+  ..onGet(RegExp(r'/(info|version|system/df)$'), (_) => http.Response('{}', 200))
   ..onGet(RegExp(r'/volumes$'), (_) => http.Response('{"Volumes":[]}', 200))
   ..onGet(RegExp(r'/containers/a/json$'), (_) => http.Response(
       '{"Id":"a","Name":"/web","Config":{"Image":"nginx"},"State":{"Status":"$state","Running":${state != 'exited'},"Paused":${state == 'paused'}}}', 200))
@@ -55,6 +57,7 @@ void main() {
         ['Exec', 'Stop', 'Restart', 'Pause', 'Kill', 'Rename', 'Remove'].map(find.text).toList()),
     ('a paused container', _container, 'paused', [find.text('Unpause')]),
     ('a stopped container', _container, 'exited', [find.text('Start')]),
+    ('the daemon', const SystemScreen(), 'running', [find.textContaining('prune')]),
     ('images', const ImagesScreen(), 'running', [tip('Pull'), tip('Prune')]),
     ('an image', _image, 'running', ['Run', 'Tag', 'Remove'].map(find.text).toList()),
     ('networks', const NetworksScreen(), 'running', [tip('Create'), tip('Prune')]),

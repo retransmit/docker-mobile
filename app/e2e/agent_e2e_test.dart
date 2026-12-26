@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:docker_mobile/src/api/docker_api_client.dart';
-import 'package:docker_mobile/src/api/docker_error.dart';
 import 'package:docker_mobile/src/pairing/pairing_client.dart';
 import 'package:docker_mobile/src/pairing/pairing_link.dart';
 import 'package:docker_mobile/src/pairing/pairing_proof.dart';

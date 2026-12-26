@@ -54,16 +54,18 @@ class ServerIdentityException implements Exception {
 /// Without a pin the usual rules hold. A self-signed certificate then ends in
 /// a [ServerIdentityException] that carries its fingerprint, so that the user
 /// can be asked.
-HttpClient agentHttpClient({String? pin, Duration connectTimeout = kConnectTimeout}) {
+///
+/// Only [origin] is ever connected to: a redirect to anywhere else ends in an
+/// error, with or without a pin.
+HttpClient agentHttpClient(Uri origin, {String? pin, Duration connectTimeout = kConnectTimeout}) {
   return HttpClient()
     ..connectionTimeout = connectTimeout
     ..findProxy = ((_) => 'DIRECT')
     ..connectionFactory = (uri, _, _) async {
-      if (uri.scheme != 'https') {
-        // A redirect must not lead a pinned client off TLS.
-        if (pin != null) throw const SocketException('The agent answered with an address that is not encrypted');
-        return Socket.startConnect(uri.host, uri.port);
+      if (uri.scheme != origin.scheme || uri.host != origin.host || uri.port != origin.port) {
+        throw const SocketException('The server sends this app to another address');
       }
+      if (uri.scheme != 'https') return Socket.startConnect(uri.host, uri.port);
       if (pin != null) {
         return connectShowingIdentity(uri.host, uri.port, (presented) {
           if (presented != pin) throw ServerIdentityException(presented, expected: pin);
@@ -80,8 +82,8 @@ HttpClient agentHttpClient({String? pin, Duration connectTimeout = kConnectTimeo
 /// out after that.
 Future<ConnectionTask<Socket>> connectShowingIdentity(
     String host, int port, void Function(String presented) judge) async {
-  final context = SecurityContext(withTrustedRoots: false)..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
-  final task = await SecureSocket.startConnect(host, port, context: context, onBadCertificate: (_) => true);
+  final task =
+      await SecureSocket.startConnect(host, port, context: _trustingNobody(), onBadCertificate: (_) => true);
   Future<Socket> judged() async {
     final socket = await task.socket;
     try {
@@ -97,6 +99,10 @@ Future<ConnectionTask<Socket>> connectShowingIdentity(
 
   return ConnectionTask.fromSocket(judged(), task.cancel);
 }
+
+/// The agent speaks TLS 1.3 only.
+SecurityContext _trustingNobody() =>
+    SecurityContext(withTrustedRoots: false)..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
 
 Future<Socket> _orSelfSigned(Future<Socket> socket, Uri uri, Duration timeout) async {
   try {
@@ -114,7 +120,7 @@ Future<Socket> _orSelfSigned(Future<Socket> socket, Uri uri, Duration timeout) a
 Future<String?> _selfSignedFingerprint(Uri uri, Duration timeout) async {
   try {
     final socket = await SecureSocket.connect(uri.host, uri.port,
-        context: SecurityContext(withTrustedRoots: false), onBadCertificate: (_) => true, timeout: timeout);
+        context: _trustingNobody(), onBadCertificate: (_) => true, timeout: timeout);
     try {
       final c = socket.peerCertificate;
       return c == null || c.issuer != c.subject ? null : fingerprintOfCertificate(c.der);
