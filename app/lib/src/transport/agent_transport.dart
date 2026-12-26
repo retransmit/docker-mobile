@@ -7,6 +7,7 @@ import 'package:http/io_client.dart';
 import 'package:web_socket_channel/io.dart';
 
 import '../api/docker_error.dart';
+import 'server_identity.dart';
 import 'timeouts.dart';
 import 'transport.dart';
 
@@ -14,6 +15,10 @@ import 'transport.dart';
 class AgentTransport implements Transport {
   final Uri baseUri;
   final String token;
+
+  /// The agent's own certificate, checked on every connection; null when the
+  /// usual certificate rules are to hold, or for plain HTTP.
+  final String? pinnedFingerprint;
   final http.Client _client;
   final http.Client Function() _streamClientFactory;
 
@@ -34,16 +39,17 @@ class AgentTransport implements Transport {
   AgentTransport({
     required this.baseUri,
     required this.token,
+    this.pinnedFingerprint,
     http.Client? client,
     http.Client Function()? streamClientFactory,
     this.connectTimeout = kConnectTimeout,
     this.streamHeaderTimeout = kStreamHeaderTimeout,
     this.postStreamHeaderTimeout = kLongRequestTimeout,
-  })  : _client = client ?? _ioClient(connectTimeout),
-        _streamClientFactory = streamClientFactory ?? (() => _ioClient(connectTimeout));
+  })  : _client = client ?? _ioClient(pinnedFingerprint, connectTimeout),
+        _streamClientFactory = streamClientFactory ?? (() => _ioClient(pinnedFingerprint, connectTimeout));
 
-  static http.Client _ioClient(Duration connectTimeout) =>
-      IOClient(HttpClient()..connectionTimeout = connectTimeout);
+  static http.Client _ioClient(String? pin, Duration connectTimeout) =>
+      IOClient(agentHttpClient(pin: pin, connectTimeout: connectTimeout));
 
   @override
   Future<http.Response> get(String path, {Map<String, String>? query}) {
@@ -143,13 +149,20 @@ class AgentTransport implements Transport {
       path: '/exec/$execId/ws',
       queryParameters: {'w': '$cols', 'h': '$rows'},
     );
-    final channel = IOWebSocketChannel.connect(
-      uri,
-      headers: {'Authorization': 'Bearer $token'},
-      connectTimeout: connectTimeout,
-    );
-    await channel.ready;
-    return _WebSocketExecChannel(channel);
+    // The socket leaves the client with the upgrade, which can then be closed.
+    final client = agentHttpClient(pin: pinnedFingerprint, connectTimeout: connectTimeout);
+    try {
+      final channel = IOWebSocketChannel.connect(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+        connectTimeout: connectTimeout,
+        customClient: client,
+      );
+      await channel.ready;
+      return _WebSocketExecChannel(channel);
+    } finally {
+      client.close();
+    }
   }
 
   /// Closes the shared client and every stream still open on this transport.

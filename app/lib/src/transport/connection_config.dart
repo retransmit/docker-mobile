@@ -15,10 +15,12 @@ sealed class ConnectionConfig {
 class AgentConnectionConfig extends ConnectionConfig {
   final Uri baseUri;
   final String token;
-  AgentConnectionConfig({required this.baseUri, required this.token});
+  final String? pinnedFingerprint;
+  AgentConnectionConfig({required this.baseUri, required this.token, this.pinnedFingerprint});
 
   @override
-  Transport build() => AgentTransport(baseUri: baseUri, token: token);
+  Transport build() =>
+      AgentTransport(baseUri: baseUri, token: token, pinnedFingerprint: pinnedFingerprint);
 }
 
 class TlsConnectionConfig extends ConnectionConfig {
