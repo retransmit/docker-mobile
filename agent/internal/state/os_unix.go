@@ -49,6 +49,11 @@ func checkEntries(path string, entries []fs.DirEntry) error {
 			// folder's lock. Nothing is left here to judge.
 			continue
 		}
+		if errors.Is(err, fs.ErrPermission) {
+			// The folder could be listed and nothing in it looked at: its
+			// owner lacks x on it, as after chmod -R 600.
+			return fmt.Errorf("state folder %s: %w: the user the agent runs as needs the x permission on the folder, which mode 0700 gives", path, err)
+		}
 		if err != nil {
 			return fmt.Errorf("state folder %s: %w", path, err)
 		}

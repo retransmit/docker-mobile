@@ -50,7 +50,7 @@ var ownFiles = []string{
 //     and nothing else. A file is the agent's own by its name (see isOwn) and
 //     by what the system says about it (see checkEntries): it belongs to the
 //     agent's user, is no link, and cannot be written by anyone else. The
-//     folder may have been open to others before, and what they left in it
+//     folder may have been open to others before, and what they made in it
 //     under one of the agent's names is not taken for the agent's.
 //   - Its group or others could: whatever is in it, someone else may have put
 //     there, a device list or a key included. It must be empty, a folder

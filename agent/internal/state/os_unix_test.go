@@ -426,3 +426,24 @@ func TestAnEntryThatIsGoneWhenItIsLookedAtIsNotHeldAgainstTheFolder(t *testing.T
 		t.Fatalf("err = %v, want the device list refused for its mode", err)
 	}
 }
+
+func TestAFolderItsOwnerMayNotEnterIsRefusedWithWhatHelps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "devices.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(path, 0o700) })
+	_, err := Open(path)
+	if os.Geteuid() == 0 {
+		t.Skip("root enters a folder whatever its mode says")
+	}
+	if err == nil || !strings.Contains(err.Error(), "needs the x permission on the folder") {
+		t.Fatalf("err = %v, want one that says what is missing", err)
+	}
+}
