@@ -1,0 +1,52 @@
+# The docker-mobile agent, serving TLS with a certificate of its own.
+#
+#   docker compose up -d
+#   docker compose exec agent docker-mobile-agent pair
+#
+# The second command shows the code a phone pairs with. Run it like this,
+# inside the running agent: a container of its own would write the code to
+# its log.
+#
+# Pairing needs an app that can pair. The app up to 1.0.1 cannot: for it, use
+# compose.plain-http.yaml.
+services:
+  agent:
+    image: ghcr.io/retransmit/docker-mobile-agent:latest
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    environment:
+      # Both go into the pairing code: the address phones reach this machine
+      # at (host or host:port), and what the phone calls it. Without the
+      # address the app asks for it; without the name it is the id of the
+      # container.
+      AGENT_ADVERTISE: ""
+      AGENT_NAME: ""
+    volumes:
+      # The Docker of this machine. Whoever controls the agent controls it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The agent's key, certificate and paired phones. It must be a volume
+      # of the agent's own; a folder shared with anything else is refused.
+      - data:/data
+    # The agent writes nowhere but /data and needs no privilege of root's.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The agent writes a line per request. Keep what Docker stores of it
+    # within bounds.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  data:
+    # The same volume wherever this file lies, and the one the docker run
+    # command of the guide uses: a new one would be a new agent to every
+    # paired phone. Where the volume is there already, from docker run or
+    # from this file in another folder, Compose warns that it did not make
+    # it, and uses it.
+    name: docker-mobile-agent

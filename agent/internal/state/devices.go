@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
@@ -49,6 +50,11 @@ const (
 
 // Devices is the persisted list of paired devices, safe for concurrent use.
 type Devices struct {
+	// Log, when it is set, hears about last-seen times that cannot be
+	// written: once when that begins and once when it is over. Set it before
+	// the list is used, and leave it alone afterwards.
+	Log *slog.Logger
+
 	dir  *Dir
 	now  func() time.Time
 	rand io.Reader
@@ -56,6 +62,9 @@ type Devices struct {
 	mu        sync.Mutex
 	byID      map[string]*Device
 	persisted map[string]time.Time // last-seen value already on disk, per id
+	// lastSeenFailed is when a last-seen time last could not be written, and
+	// the zero time as long as the list reaches the disk.
+	lastSeenFailed time.Time
 }
 
 // LoadDevices reads the list from the folder. A missing file is an empty
@@ -168,11 +177,36 @@ func (s *Devices) Authenticate(token string) (Device, bool) {
 	}
 	now := s.now().UTC()
 	d.LastSeenAt = now
-	if now.Sub(s.persisted[id]) >= lastSeenEvery {
+	if now.Sub(s.persisted[id]) >= lastSeenEvery && s.lastSeenDueLocked(now) {
 		// Best effort: a failed write must not lock a paired device out.
-		_ = s.saveLocked()
+		if err := s.saveLocked(); err != nil {
+			s.lastSeenFailedLocked(now, err)
+		}
 	}
 	return *d, true
+}
+
+// lastSeenDueLocked reports whether a last-seen time may be written now.
+// After a write that failed, the next one waits as long as an ordinary one
+// does. A folder that takes no writes would otherwise be tried on every
+// request of every device, each time with the list locked. A clock that was
+// set back does not make the wait longer.
+func (s *Devices) lastSeenDueLocked(now time.Time) bool {
+	if s.lastSeenFailed.IsZero() {
+		return true
+	}
+	since := now.Sub(s.lastSeenFailed)
+	return since >= lastSeenEvery || since < 0
+}
+
+// lastSeenFailedLocked notes that a last-seen time could not be written, and
+// says so the first time.
+func (s *Devices) lastSeenFailedLocked(now time.Time, err error) {
+	first := s.lastSeenFailed.IsZero()
+	s.lastSeenFailed = now
+	if first && s.Log != nil {
+		s.Log.Warn("the last-seen times of devices cannot be written: the devices keep working, and the write is tried again once a minute", "error", err)
+	}
 }
 
 // List returns the devices, oldest first.
@@ -228,6 +262,12 @@ func (s *Devices) saveLocked() error {
 	}
 	for _, d := range list {
 		s.persisted[d.ID] = d.LastSeenAt
+	}
+	if !s.lastSeenFailed.IsZero() {
+		s.lastSeenFailed = time.Time{}
+		if s.Log != nil {
+			s.Log.Info("the last-seen times of devices are written again")
+		}
 	}
 	return nil
 }

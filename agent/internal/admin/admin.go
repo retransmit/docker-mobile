@@ -109,11 +109,25 @@ type errorResponse struct {
 	Message string `json:"message"`
 }
 
+// Listening says where the running agent serves phones, and how. It is what
+// the health check asks for: the agent knows it, whatever a command that is
+// run next to it was told or finds in its own environment.
+type Listening struct {
+	// Addr is the address the agent listens on, as its listener gives it,
+	// such as "[::]:8443" or "127.0.0.1:9000".
+	Addr string `json:"addr"`
+	// TLS is false when the agent serves plain HTTP.
+	TLS bool `json:"tls"`
+}
+
 // Server serves the admin API. Pairing, Devices and Conns are required.
 type Server struct {
 	Pairing *pairing.Manager
 	Devices *state.Devices
 	Conns   *conns.Registry
+	// Listening is where the agent serves phones. Set it before the server
+	// is started.
+	Listening Listening
 	// Advertise is where phones reach the agent.
 	Advertise config.Advertise
 	// Fingerprint is the pinned form (base64url); empty without a certificate.
@@ -202,7 +216,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /pair", s.handlePair)
 	mux.HandleFunc("GET /devices", s.handleDevices)
 	mux.HandleFunc("DELETE /devices/{id}", s.handleRevoke)
+	mux.HandleFunc("GET /listening", s.handleListening)
 	return mux
+}
+
+func (s *Server) handleListening(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Listening)
 }
 
 func (s *Server) now() time.Time {

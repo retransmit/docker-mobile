@@ -1,0 +1,7 @@
+# These files are run or read on Linux, also when the checkout is on Windows:
+# they keep their line endings.
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.service text eol=lf
+agent/deploy/*.yaml text eol=lf

@@ -919,7 +919,7 @@ func TestEveryCommandShowsItsOwnHelp(t *testing.T) {
 		{"revoke", "docker-mobile-agent revoke ID", nil},
 		{"fingerprint", "docker-mobile-agent fingerprint", nil},
 		{"healthcheck", "docker-mobile-agent healthcheck [--insecure-http]", []string{
-			"  --insecure-http\n        the agent serves plain HTTP\n",
+			"  --insecure-http\n        the agent serves plain HTTP; counts only where the running agent cannot be asked\n",
 		}},
 		{"version", "docker-mobile-agent version", nil},
 	} {

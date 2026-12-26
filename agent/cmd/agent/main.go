@@ -12,8 +12,16 @@ import (
 	"strings"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
-var version = "dev"
+// version, commit and built are set at build time, with
+// -ldflags "-X main.version=... -X main.commit=... -X main.built=...".
+// A build that sets none of them, such as go build in a checkout, is version
+// "dev" and takes the commit and its time from what the Go tool recorded
+// about the checkout.
+var (
+	version = "dev"
+	commit  string
+	built   string
+)
 
 const usage = `docker-mobile-agent - lets the docker-mobile app control this Docker host
 
@@ -40,6 +48,7 @@ Environment:
                         terminates TLS (the same as --insecure-http); 0, false,
                         no, off or not set: no effect; any other value is an error
   AGENT_TOKEN           shared token of older setups (at least 16 characters)
+  AGENT_TOKEN_FILE      file that holds the shared token, in place of AGENT_TOKEN
   DOCKER_HOST           Docker daemon (default unix:///var/run/docker.sock)
 `
 

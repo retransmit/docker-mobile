@@ -1,0 +1,36 @@
+# The image is built from agent/ and the licence. Nothing else leaves this
+# machine for the build: not the app, and not what an agent that was run
+# here left behind.
+*
+!agent
+!LICENSE
+agent/bin
+agent/dist
+# The build takes its modules from the network and checks them against
+# go.sum. A folder of them that lies here would be used in their place.
+agent/vendor
+# What an agent keeps in its state folder, wherever one was run.
+**/.agent-data
+**/agent_token
+**/tls.key
+**/tls.crt
+**/devices.json
+**/admin.sock
+**/agent.lock
+**/.tls.key.*
+**/.tls.crt.*
+**/.devices.json.*
+# What holds a key or a password by its name.
+**/.env*
+**/*.key
+**/*.crt
+**/*.cer
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.token
+**/*credentials*
+**/secrets
+**/*.exe

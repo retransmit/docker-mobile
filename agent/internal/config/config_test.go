@@ -61,12 +61,13 @@ func TestEverySettingIsRead(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	want := Config{
-		ListenAddr:  "127.0.0.1:9000",
-		DockerHost:  "tcp://127.0.0.1:2375",
-		DataDir:     "/srv/agent",
-		Advertise:   Advertise{Host: "my-server.lan", Port: "9000"},
-		LegacyToken: "sixteen-chars-ok",
-		Name:        "home lab",
+		ListenAddr:      "127.0.0.1:9000",
+		DockerHost:      "tcp://127.0.0.1:2375",
+		DataDir:         "/srv/agent",
+		Advertise:       Advertise{Host: "my-server.lan", Port: "9000"},
+		LegacyToken:     "sixteen-chars-ok",
+		LegacyTokenFrom: "AGENT_TOKEN",
+		Name:            "home lab",
 	}
 	if cfg != want {
 		t.Fatalf("cfg = %+v, want %+v", cfg, want)

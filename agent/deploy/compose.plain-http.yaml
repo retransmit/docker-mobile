@@ -1,0 +1,63 @@
+# The docker-mobile agent over plain HTTP with one shared token: for the app
+# up to 1.0.1, which cannot pair, and for a proxy in front that does TLS.
+#
+# In this mode the agent encrypts nothing. Use it on a network you trust, or
+# publish the port to the proxy alone (see ports below).
+#
+# The token gives full control of this machine's Docker. Put one of 32 or
+# more characters into a file named agent_token next to this file, and give
+# the file to root:
+#
+#   ( umask 077; openssl rand -hex 24 > agent_token )
+#   sudo chown root: agent_token
+#   docker compose -f compose.plain-http.yaml up -d
+#
+# The agent below runs as root without root's privileges, so it reads the
+# file as its owner and nobody else needs to. (Docker Desktop, where
+# this was not tried, may need the chown left out.) The token is handed over as a file and not through the
+# environment: what is in a container's environment can be read by anything
+# that may inspect the container, a phone with read-only access included.
+services:
+  agent:
+    image: ghcr.io/retransmit/docker-mobile-agent:latest
+    restart: unless-stopped
+    ports:
+      # For a proxy on this machine: "127.0.0.1:8080:8080"
+      - "8080:8080"
+    environment:
+      AGENT_INSECURE_HTTP: "1"
+      AGENT_TOKEN_FILE: /run/secrets/agent_token
+      # Behind a proxy: its address, as https://docker.example.com, so that
+      # pairing codes lead there.
+      AGENT_ADVERTISE: ""
+      AGENT_NAME: ""
+    secrets:
+      - agent_token
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The agent writes a line per request. Keep what Docker stores of it
+    # within bounds.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+secrets:
+  agent_token:
+    file: ./agent_token
+
+volumes:
+  data:
+    # The same volume wherever this file lies, and the one the docker run
+    # command of the guide uses: a new one would be a new agent to every
+    # paired phone. Where the volume is there already, from docker run or
+    # from this file in another folder, Compose warns that it did not make
+    # it, and uses it.
+    name: docker-mobile-agent

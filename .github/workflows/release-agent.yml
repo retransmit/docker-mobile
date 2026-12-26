@@ -1,0 +1,327 @@
+name: release-agent
+
+# A pushed tag agent/vX.Y.Z makes a release of the agent out of that commit:
+#
+#   1. checks: go vet, the tests with the race detector, the release
+#      scripts, known vulnerabilities, and an image built from the same
+#      Dockerfile and arguments and run on this machine
+#   2. archives for Linux and macOS, with checksums and build provenance
+#   3. the image for amd64 and arm64, pushed to ghcr.io by its digest alone,
+#      and signed
+#   4. a draft of the release on GitHub, with the archives
+#   5. last, when all of that has worked: the image gets its names, the
+#      version and, for the newest release, "latest"
+#
+# From step 5 on the image can be pulled. The draft is published by hand,
+# once its notes are written:
+#
+#   gh release edit agent/vX.Y.Z --draft=false --latest=false
+#
+# --latest=false keeps the app's release the one GitHub shows as the latest.
+#
+# The first release creates the package on ghcr.io as a private one. It is
+# made public once, by hand: on GitHub, the owner's Packages,
+# docker-mobile-agent, Package settings, Change visibility.
+#
+# A version with a suffix, as in agent/v1.2.3-rc.1, is a pre-release: its
+# image does not become "latest". Neither does a fix for an older version
+# that is released after a newer one.
+#
+# A release that was published is not built again, and a version that names
+# an image is not given to another one. A run that failed half way can be
+# run again with "Re-run failed jobs". Not with "Re-run all jobs": that
+# builds the image anew, under another digest, and once the version names
+# the first one the new one is refused. GitHub lets one release wait for the
+# names while another is giving them; a third in that moment is cancelled,
+# and "Re-run failed jobs" brings it back.
+#
+# Actions are pinned to a commit; the comment after each says which release
+# that is. Every job has only the permissions it uses.
+on:
+  push:
+    tags:
+      - 'agent/v*'
+
+permissions: {}
+
+concurrency:
+  group: release-agent-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/docker-mobile-agent
+  # The build action would keep a record of each build with the run.
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.what.outputs.version }}
+      prerelease: ${{ steps.what.outputs.prerelease }}
+      latest: ${{ steps.what.outputs.latest }}
+      commit: ${{ steps.what.outputs.commit }}
+      built: ${{ steps.what.outputs.built }}
+      go: ${{ steps.what.outputs.go }}
+    steps:
+      # The whole history and every tag: the script below refuses a commit
+      # that is not on main, and compares this version with the other ones.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: What is released
+        id: what
+        run: agent/scripts/release-info.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Not published already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A draft is not visible to this job, and may be there: it is what
+          # an earlier run of this release left, and is filled again.
+          if state="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$state" != "true" ]; then
+              echo "::error::$GITHUB_REF_NAME is published already, and a published release is not built again"
+              exit 1
+            fi
+          elif ! grep -qF 'release not found' <<<"$state"; then
+            echo "::error::cannot find out whether $GITHUB_REF_NAME is published: $state"
+            exit 1
+          fi
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ needs.prepare.outputs.go }}
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: The release scripts
+        working-directory: .
+        run: agent/scripts/release-test.sh
+      # Run with the Go of the release, this also finds what is known about
+      # that Go's own library: a release is not built with a Go that needs
+      # patching.
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
+  # An image from the same Dockerfile and arguments as the one released, for
+  # this machine alone, run here before anything is pushed. The one that is
+  # pushed is built for both architectures by the job "image".
+  image-test:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: What a build is sent
+        run: agent/scripts/context-test.sh
+      - name: Build for this machine
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: agent/Dockerfile
+          load: true
+          tags: docker-mobile-agent:release
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            COMMIT=${{ needs.prepare.outputs.commit }}
+            BUILT=${{ needs.prepare.outputs.built }}
+      - name: Image
+        env:
+          EXPECT_VERSION: ${{ needs.prepare.outputs.version }}
+          EXPECT_COMMIT: ${{ needs.prepare.outputs.commit }}
+          EXPECT_BUILT: ${{ needs.prepare.outputs.built }}
+          EXPECT_GO: go${{ needs.prepare.outputs.go }}
+        run: agent/scripts/image-test.sh docker-mobile-agent:release
+      - name: Compose files
+        run: agent/scripts/compose-test.sh docker-mobile-agent:release
+
+  archives:
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ needs.prepare.outputs.go }}
+          cache: false
+      - name: Build
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: agent/scripts/release.sh "$VERSION" "$RUNNER_TEMP/dist"
+      - name: Provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The image goes to the registry under its digest and under no name. It
+  # gets its names in the last job, when everything else has worked.
+  image:
+    needs: [prepare, verify, image-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before the build: a signing tool that cannot be had must not leave
+      # an image behind that is not signed.
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: v3.1.3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: agent/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            COMMIT=${{ needs.prepare.outputs.commit }}
+            BUILT=${{ needs.prepare.outputs.built }}
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+  release:
+    needs: [prepare, archives, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # One release at a time gives the image its names, whatever its tag:
+    # what "latest" names is read and then moved, and two at once could both
+    # read the old one.
+    concurrency:
+      group: release-agent-names
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: dist
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          cat > notes.md <<END
+          The docker-mobile agent, version $VERSION.
+
+          **Image:** \`$IMAGE:$VERSION\`, for linux/amd64 and linux/arm64.
+
+          **Archives:** Linux on amd64, arm64 and armv7, and macOS on amd64 and arm64. Each holds the binary, the licence, the notices of the software it is built from and the guide, and for Linux the systemd unit.
+
+          How to install and upgrade: [the guide](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/agent/README.md).
+
+          To check what you downloaded (cosign 2.6.3 or later):
+
+              sha256sum -c --ignore-missing SHA256SUMS
+              gh attestation verify docker-mobile-agent_${VERSION}_linux_amd64.tar.gz --repo $GH_REPO \\
+                --signer-workflow $GH_REPO/.github/workflows/release-agent.yml \\
+                --source-ref refs/tags/$GITHUB_REF_NAME
+              cosign verify $IMAGE:$VERSION \\
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com \\
+                --certificate-identity https://github.com/$GH_REPO/.github/workflows/release-agent.yml@refs/tags/$GITHUB_REF_NAME
+          END
+          flags=(--draft --latest=false --verify-tag --title "Agent $VERSION" --notes-file notes.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          # A run that is repeated finds the draft of the first one and
+          # replaces its files. Notes that were written by hand stay.
+          if state="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$state" != "true" ]; then
+              echo "::error::$GITHUB_REF_NAME is published already"
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --clobber dist/*.tar.gz dist/SHA256SUMS
+          elif grep -qF 'release not found' <<<"$state"; then
+            gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.tar.gz dist/SHA256SUMS
+          else
+            echo "::error::cannot find out whether $GITHUB_REF_NAME has a draft: $state"
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The last step. From here on the image can be pulled by its version.
+      - name: Name the image
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          LATEST: ${{ needs.prepare.outputs.latest }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: agent/scripts/release-tag.sh "$IMAGE" "$DIGEST" "$VERSION" "$LATEST"
+      - name: What is left to do
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          {
+            echo "### Agent $VERSION is built"
+            echo
+            echo "- Image: \`$IMAGE:$VERSION\` (\`$DIGEST\`)"
+            echo "- A draft of the release holds the archives. Write its notes, then publish it:"
+            echo "  \`gh release edit $GITHUB_REF_NAME --draft=false --latest=false\`"
+            echo "- After the first release, make the package public once: the owner's Packages on GitHub, docker-mobile-agent, Package settings, Change visibility."
+          } >> "$GITHUB_STEP_SUMMARY"

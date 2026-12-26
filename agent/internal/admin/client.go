@@ -147,6 +147,23 @@ func (c *Client) Devices(ctx context.Context) ([]DeviceInfo, error) {
 	return out.Devices, nil
 }
 
+// Listening asks the running agent where it serves phones, and how.
+func (c *Client) Listening(ctx context.Context) (Listening, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/listening", nil)
+	if err != nil {
+		return Listening{}, err
+	}
+	defer resp.Body.Close()
+	var out Listening
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return Listening{}, fmt.Errorf("unreadable answer from the agent: %w", err)
+	}
+	if _, _, err := net.SplitHostPort(out.Addr); err != nil {
+		return Listening{}, fmt.Errorf("unreadable answer from the agent: it listens on %q", out.Addr)
+	}
+	return out, nil
+}
+
 // Revoke removes a device and reports how many of its requests were closed.
 func (c *Client) Revoke(ctx context.Context, id string) (DeviceInfo, int, error) {
 	resp, err := c.do(ctx, http.MethodDelete, "/devices/"+url.PathEscape(id), nil)

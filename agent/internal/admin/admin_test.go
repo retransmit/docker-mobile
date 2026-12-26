@@ -958,3 +958,26 @@ func TestTheLogSaysPairedWhenTheCommandLeavesWhileThePhoneRedeems(t *testing.T) 
 		t.Fatal("the pairing code is in the log")
 	}
 }
+
+func TestTheAgentSaysWhereItListens(t *testing.T) {
+	for _, want := range []Listening{
+		{Addr: "[::]:8443", TLS: true},
+		{Addr: "127.0.0.1:8080", TLS: false},
+	} {
+		f := start(t, func(s *Server) { s.Listening = want })
+		got, err := f.client.Listening(context.Background())
+		if err != nil || got != want {
+			t.Errorf("Listening = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	// An answer that names no address a connection could be made to is not
+	// passed on as if it did.
+	f := start(t)
+	if _, err := f.client.Listening(context.Background()); err == nil || !strings.Contains(err.Error(), "unreadable answer") {
+		t.Errorf("an agent that names no address: err = %v, want an unreadable answer", err)
+	}
+	// Without an agent the client says so, as for every other question.
+	if _, err := NewClient(shortDir(t).Path("")).Listening(context.Background()); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("without an agent: err = %v, want ErrNotRunning", err)
+	}
+}

@@ -91,6 +91,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 	if err != nil {
 		return err
 	}
+	devices.Log = logger
 
 	var (
 		cert        tls.Certificate
@@ -149,6 +150,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 	if !cfg.InsecureHTTP {
 		ln = tls.NewListener(ln, tlsid.ServerConfig(cert))
 	}
+	// The health check asks the agent where it listens and how. This is set
+	// before the admin server is started.
+	adminServer.Listening = admin.Listening{Addr: ln.Addr().String(), TLS: !cfg.InsecureHTTP}
 
 	// What net/http has to report, such as the panic of a handler or an
 	// accept that fails, goes to the agent's log. The logger adds nothing in
@@ -187,11 +191,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready fu
 		logger.Info("serving TLS with the agent's own certificate", "fingerprint", fpDisplay)
 	}
 	if cfg.LegacyToken != "" {
-		logger.Info("AGENT_TOKEN is set: it gives full control to whoever holds it; pairing gives each phone its own revocable token")
+		logger.Info(cfg.LegacyTokenFrom + " is set: it gives full control to whoever holds it; pairing gives each phone its own revocable token")
 		if len(cfg.LegacyToken) < config.WeakLegacyToken {
 			// The length itself stays out of the log: the authentication
 			// takes care that it cannot be learned from outside.
-			logger.Warn("AGENT_TOKEN is short; use at least 32 characters")
+			logger.Warn(cfg.LegacyTokenFrom + " is short; use at least 32 characters")
+		}
+		if cfg.LegacyTokenOpen {
+			logger.Warn("others than its owner may write the file AGENT_TOKEN_FILE names: whoever does sets the token from the next start on; chmod go-w it")
 		}
 	}
 	if cfg.LegacyToken == "" && len(devices.List()) == 0 {
