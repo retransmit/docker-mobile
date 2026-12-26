@@ -27,7 +27,9 @@ In the app, enter that machine's address, port 8080 and the token, which is the
 one line in the file (`sudo cat agent_token`).
 
 Plain HTTP is for a network you trust: the token is all that stands between that
-network and root on the machine. The agent can also serve TLS with a certificate
+network and root on the machine. Docker opens a published port past a firewall of
+the host such as ufw; to limit who reaches it, publish it on one address of the
+machine, as in `-p 192.168.1.10:8080:8080`. The agent can also serve TLS with a certificate
 of its own and pair each phone with a code. That is its default, and it needs a
 version of the app that is not released yet.
 
@@ -38,12 +40,14 @@ the agent protects against and what it does not.
 ## Run the agent from source (dev)
 ```
 cd agent
-AGENT_DATA=./.agent-data AGENT_TOKEN=replace-me-with-32-or-more-characters go run ./cmd/agent --insecure-http
+export AGENT_TOKEN="$(openssl rand -hex 24)"; echo "$AGENT_TOKEN"
+AGENT_DATA=./.agent-data go run ./cmd/agent --insecure-http
 ```
-That is the agent the way the app expects it, over plain HTTP on `:8080`. Without
-`--insecure-http` and the token it serves TLS on `:8443` with a certificate of its
+That is the agent the way the app expects it, over plain HTTP on `:8080`, with
+the token that is printed. Without `--insecure-http` and the token it serves TLS on `:8443` with a certificate of its
 own, and phones are paired with it:
 ```
+unset AGENT_TOKEN
 AGENT_DATA=./.agent-data go run ./cmd/agent
 AGENT_DATA=./.agent-data go run ./cmd/agent pair
 AGENT_DATA=./.agent-data go run ./cmd/agent devices

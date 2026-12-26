@@ -13,8 +13,8 @@
 #   docker compose -f compose.plain-http.yaml up -d
 #
 # The agent below runs as root without root's privileges, so it reads the
-# file as its owner and nobody else needs to. (On Docker Desktop leave the
-# chown out.) The token is handed over as a file and not through the
+# file as its owner and nobody else needs to. (Docker Desktop, where
+# this was not tried, may need the chown left out.) The token is handed over as a file and not through the
 # environment: what is in a container's environment can be read by anything
 # that may inspect the container, a phone with read-only access included.
 services:

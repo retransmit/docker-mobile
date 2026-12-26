@@ -184,14 +184,18 @@ With Compose: [compose.plain-http.yaml](https://github.com/retransmit/docker-mob
 with the file `agent_token` next to it.
 
 - The token gives full control to whoever holds it, and it cannot be taken
-  from one phone alone. It needs at least 16 characters; the agent warns
-  below 32. The agent reads the file when it starts: after changing the
+  from one phone alone. Docker opens the published port past a firewall of
+  the host such as ufw: to limit who reaches it, publish it on one address of
+  the machine (`-p 192.168.1.10:8080:8080`).
+- The token needs at least 16 characters; the agent warns
+  below 32. It also warns when others than the owner may write the file.
+  The agent reads the file when it starts: after changing the
   token, start the agent again.
 - The file belongs to the user the agent runs as, which is root, and is
   closed to everyone else. An agent that was given none of root's privileges
   (`--cap-drop ALL`, and the Compose files) cannot read a file that belongs
-  to someone else and is closed to others. On Docker Desktop leave the
-  `chown` out.
+  to someone else and is closed to others. Docker Desktop, where this was
+  not tried, may need the `chown` left out.
 - Hand the token over as a file, as above, and not as `-e AGENT_TOKEN=...`.
   What is in a container's environment can be read by anything that may
   inspect the container, a read-only phone included.
@@ -224,19 +228,23 @@ What the proxy has to do:
   and events run until the phone closes them.
 
 The agent slows down an address that sends wrong tokens. Behind a proxy
-every phone comes from the proxy's address, so one phone's mistakes count
-against all of them: limit attempts at the proxy as well. The same holds
-where Docker itself relays the connections, as Docker Desktop does. The
-agent ignores `X-Forwarded-For`.
+every phone comes from the proxy's address, so one phone's mistakes can
+block pairing and every phone that uses the shared token (paired phones get
+through): limit attempts at the proxy as well. The same holds wherever
+Docker itself relays the connections, which Docker Desktop is said to do.
+The agent ignores `X-Forwarded-For`.
 
 ## Without Docker: the binary and systemd
 
 The archives of a [release](https://github.com/retransmit/docker-mobile/releases)
 hold the same program for Linux (amd64, arm64, armv7) and macOS (amd64,
 arm64), with the licence, the notices of the software it is built from, this
-guide and, for Linux, a systemd unit. After unpacking one, as root:
+guide and, for Linux, a systemd unit. Download the one for the machine, and
+as root:
 
 ```
+tar -xzf docker-mobile-agent_0.1.0_linux_amd64.tar.gz
+cd docker-mobile-agent_0.1.0_linux_amd64
 install -m 0755 docker-mobile-agent /usr/local/bin/docker-mobile-agent
 install -m 0644 docker-mobile-agent.service /etc/systemd/system/
 systemctl daemon-reload
@@ -273,6 +281,10 @@ and give the service this drop-in:
 Environment=AGENT_INSECURE_HTTP=1
 Environment=AGENT_TOKEN_FILE=/etc/docker-mobile-agent/token
 ```
+
+Take `AGENT_ADVERTISE=my-server.lan` out of the drop-in if you set it before:
+over plain HTTP the agent does not start with a bare host name there, only
+with the URL of a proxy, as in `https://docker.example.com`.
 
 The unit lets the agent listen on ports from 1024 up, which the defaults
 are.
@@ -320,11 +332,13 @@ or a network share that does not is refused, at the latest when the agent
 starts for the second time, and so is a volume that a platform opens up for
 a group on every mount.
 
-When the agent refuses its folder it says why in one line, which begins in
-one of these ways (the folder here is `/data`):
+When the agent refuses its folder it says why in one line. The refusals that
+have to do with who owns it, what is in it and who can write to it read like
+this (the folder here is `/data`):
 
 - `state folder /data belongs to another user`: the folder itself does. Run
-  the agent as that user, or give the folder to the user it runs as.
+  the agent as that user. Give the folder to the user it runs as only if
+  nobody else could have put anything in it.
 - `state folder /data holds other files`: give the agent a folder of its own.
 - `state folder /data: "tls.key" in it`, with one of the agent's names: that
   one thing in the folder is a link, belongs to another user, or can be
@@ -335,7 +349,7 @@ one of these ways (the folder here is `/data`):
   own folder and nobody else has had access, taking the write permission
   away is enough, and the agent says so. For a folder that is `chmod go-w`
   on it; for the volume of a container, which has no shell of its own:
-  `docker run --rm -v docker-mobile-agent:/data alpine chmod go-w /data`.
+  `docker run --rm -v docker-mobile-agent:/data alpine:3 chmod go-w /data`.
   Otherwise empty it and pair the phones again.
 
 Keep copies of this folder as safe as the machine itself: with the key in
