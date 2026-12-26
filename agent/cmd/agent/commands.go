@@ -49,12 +49,13 @@ func cmdFingerprint(args []string, getenv func(string) string, stdout io.Writer)
 // be read. A check that fails on that way says as well why the agent could
 // not be asked: it is often the better hint.
 //
-// Over TLS it trusts exactly the certificate in the state folder. It reads
-// nothing else of the configuration: it runs every few seconds for as long
-// as the agent does, and has no business with the shared token.
+// Over TLS it trusts exactly the certificate in the state folder. Besides
+// these three settings it reads where the state folder is, and nothing else
+// of the configuration: it runs every few seconds for as long as the agent
+// does, and has no business with the shared token.
 func cmdHealthcheck(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
-	insecure := fs.Bool("insecure-http", false, "the agent serves plain HTTP")
+	insecure := fs.Bool("insecure-http", false, "the agent serves plain HTTP; counts only where the running agent cannot be asked")
 	if done, err := parseArgs(fs, args, "healthcheck [--insecure-http]", stdout); done || err != nil {
 		return err
 	}
