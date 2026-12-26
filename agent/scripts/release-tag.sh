@@ -11,7 +11,8 @@
 # version, by the label org.opencontainers.image.version the image carries.
 # That is asked here, at the moment the name is moved: a release that was
 # started when it was the newest, and ends after a newer one, leaves "latest"
-# where it is.
+# where it is. A "latest" whose label is no version is left alone as well,
+# and that is an error: nothing says whether it is older.
 #
 # Usage:   agent/scripts/release-tag.sh IMAGE DIGEST VERSION LATEST
 #   IMAGE    as in ghcr.io/retransmit/docker-mobile-agent
@@ -34,6 +35,10 @@ if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
 fi
 if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   echo "release-tag.sh: the version \"$VERSION\" is not of the form 1.2.3 or 1.2.3-rc.1" >&2
+  exit 2
+fi
+if [ "$LATEST" = "true" ] && [[ "$VERSION" == *-* ]]; then
+  echo "release-tag.sh: $VERSION is a pre-release, and \"latest\" is never one" >&2
   exit 2
 fi
 ERR="$(mktemp)"
@@ -69,8 +74,8 @@ if [ "$LATEST" != "true" ]; then
   exit 0
 fi
 if current="$(inspect "$IMAGE:latest" '{{with index .Image "linux/amd64"}}{{index .Config.Labels "org.opencontainers.image.version"}}{{end}}')"; then
-  if [ -z "$current" ]; then
-    echo "release-tag.sh: $IMAGE:latest names an image without a version, and is left as it is" >&2
+  if ! [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "release-tag.sh: $IMAGE:latest names an image whose version is \"$current\", which is not of the form 1.2.3, and is left as it is" >&2
     exit 1
   fi
   newest="$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)"

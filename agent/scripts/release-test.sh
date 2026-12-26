@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Tests agent/scripts/release.sh and agent/scripts/release-info.sh: builds a
+# Tests agent/scripts/release.sh, release-info.sh and release-tag.sh: builds a
 # release twice, with a version, a commit and a time of its own, looks at
-# what came out, and asks what a number of tags would release. Nothing is
-# written outside a temporary folder.
+# what came out, asks what a number of tags would release, and gives images
+# their names in a registry that is made up. Nothing is written outside a
+# temporary folder, and no registry is asked.
 #
 # Usage:   agent/scripts/release-test.sh
 #
@@ -49,7 +50,8 @@ echo "== a release, built twice"
 # The second build starts with an empty cache of its own, so that it is built
 # again and not taken from what the first left. And it is given settings of
 # Go that would change the binary, which the script must not pass on.
-GOCACHE="$TMP/cache" GOFLAGS=-ldflags=-X=main.version=other GOAMD64=v3 "$RELEASE" "$VERSION" "$TMP/two" >/dev/null
+echo GOARM64=v9.0 > "$TMP/goenv"
+GOCACHE="$TMP/cache" GOENV="$TMP/goenv" GOFLAGS=-gcflags=all=-l GOAMD64=v3 "$RELEASE" "$VERSION" "$TMP/two" >/dev/null
 want="SHA256SUMS
 ${PREFIX}_darwin_amd64.tar.gz
 ${PREFIX}_darwin_arm64.tar.gz
@@ -173,6 +175,63 @@ printf 'FROM scratch\n' > "$repo/agent/Dockerfile"
 g commit -q -a -m third
 g update-ref refs/remotes/origin/main HEAD
 has "a Dockerfile that names no Go is refused" "$("$info" agent/v1.2.3 2>&1 || true)" 'names no Go version'
+
+echo "== the names of the image"
+# release-tag.sh against a registry made of files, behind a docker of its
+# own on PATH: tag-NAME holds the digest a name has, label-DIGEST the
+# version an image says it is, and broken makes every question fail.
+export FAKE="$TMP/registry"
+mkdir -p "$FAKE" "$TMP/bin"
+cat > "$TMP/bin/docker" <<'END'
+#!/usr/bin/env bash
+set -eu
+[ "$1 $2" = "buildx imagetools" ]
+case "$3" in
+  inspect) # NAME --format FORMAT
+    if [ -e "$FAKE/broken" ]; then echo "ERROR: connection refused" >&2; exit 1; fi
+    if [ ! -e "$FAKE/tag-${4##*:}" ]; then echo "ERROR: $4: not found" >&2; exit 1; fi
+    digest="$(cat "$FAKE/tag-${4##*:}")"
+    echo "WARNING: a warning is not an answer" >&2
+    case "$6" in
+      *image.version*) cat "$FAKE/label-${digest#sha256:}" ;;
+      *) echo "$digest" ;;
+    esac ;;
+  create) # --tag NAME IMAGE@DIGEST
+    echo "${6##*@}" > "$FAKE/tag-${5##*:}" ;;
+  *) exit 9 ;;
+esac
+END
+chmod 0755 "$TMP/bin/docker"
+# image DIGIT LABEL: puts an image into the registry and prints its digest.
+image() {
+  local hex; hex="$(printf "%064d" 0 | tr 0 "$1")"
+  echo "$2" > "$FAKE/label-$hex"
+  echo "sha256:$hex"
+}
+name() { PATH="$TMP/bin:$PATH" "$ROOT/agent/scripts/release-tag.sh" registry.invalid/agent "$@" 2>&1; }
+# tagged NAME: the digest NAME has, and nothing when it has none.
+tagged() { cat "$FAKE/tag-$1" 2>/dev/null || true; }
+a="$(image a 1.2.3)" b="$(image b 1.10.0)" c="$(image c 1.2.4)" d="$(image d 1.10.0)" e="$(image e 2.0.0-rc.1)" f="$(image f 2.0.0)"
+check "a first release gets its version" name "$a" 1.2.3 true
+check "and is the latest" test "$(tagged 1.2.3) $(tagged latest)" = "$a $a"
+name "$b" 1.10.0 true >/dev/null || true
+check "a newer one moves latest" test "$(tagged 1.10.0) $(tagged latest)" = "$b $b"
+check "the same call again succeeds" name "$b" 1.10.0 true
+out="$(name "$c" 1.2.4 true || true)"
+check "a fix for an older version that was told latest gets its version alone" test "$(tagged 1.2.4) $(tagged latest)" = "$c $b"
+has "and says why" "$out" 'names 1.10.0, which is newer than 1.2.4'
+if name "$d" 1.10.0 true >/dev/null; then fail "another image of a released version is refused"; else ok "another image of a released version is refused"; fi
+check "and nothing moved" test "$(tagged 1.10.0) $(tagged latest)" = "$b $b"
+name "$e" 2.0.0-rc.1 false >/dev/null || true
+check "a pre-release gets its version alone" test "$(tagged 2.0.0-rc.1) $(tagged latest)" = "$e $b"
+if name "$e" 2.0.0-rc.1 true >/dev/null; then fail "a pre-release is never the latest"; else ok "a pre-release is never the latest"; fi
+for label in dev unknown "" 9.9.9-rc.1; do
+  image 9 "$label" > "$FAKE/tag-latest"
+  if out="$(name "$f" 2.0.0 true)"; then fail "a latest whose version is \"$label\" stops it"; else has "a latest whose version is \"$label\" stops it" "$out" 'is not of the form 1.2.3'; fi
+done
+check "and is left as it is" test "$(tagged latest)" = "$(image 9 x)"
+touch "$FAKE/broken"
+if out="$(name "$f" 2.0.0 true)"; then fail "a registry that does not answer stops it"; else has "a registry that does not answer stops it" "$out" 'cannot find out'; fi
 
 echo
 if [ "$FAILED" -gt 0 ]; then
