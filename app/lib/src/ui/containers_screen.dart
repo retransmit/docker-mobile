@@ -21,7 +21,7 @@ class ContainersScreen extends ConsumerWidget {
         title: const Text('Containers'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh', icon: const Icon(Icons.refresh),
             onPressed: () => ref.invalidate(containersProvider),
           ),
         ],
@@ -69,9 +69,12 @@ class ContainersScreen extends ConsumerWidget {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     itemCount: list.length,
-                    itemBuilder: (context, i) {
+                    // A context of its own per row: the list's own does not rebuild
+                    // open rows when the phone goes from light to dark.
+                    itemBuilder: (_, i) => Builder(builder: (context) {
                       final c = list[i];
-            final name = c.names.isNotEmpty ? c.names.first : c.id;
+            // The API puts a slash before every name; `docker ps` leaves it out.
+            final name = c.names.isNotEmpty ? c.names.first.replaceFirst(RegExp('^/'), '') : c.id;
             final sc = StatusColors.of(context);
             final color = c.state == 'running'
                 ? sc.running
@@ -100,7 +103,7 @@ class ContainersScreen extends ConsumerWidget {
                 ),
               ),
             );
-                    },
+                    }),
                   ),
           ),
         ),

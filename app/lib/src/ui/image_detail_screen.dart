@@ -19,13 +19,15 @@ class ImageDetailScreen extends ConsumerWidget {
     final client = ref.read(dockerClientProvider);
     final messenger = ScaffoldMessenger.of(context);
 
-    Future<void> run(Future<void> Function() action, String ok) async {
+    Future<bool> run(Future<void> Function() action, String ok) async {
       try {
         await action();
         messenger.showSnackBar(SnackBar(content: Text(ok)));
         ref.invalidate(imagesProvider);
+        return true;
       } catch (e) {
         messenger.showSnackBar(SnackBar(content: Text('Failed: $e')));
+        return false;
       }
     }
 
@@ -70,8 +72,9 @@ class ImageDetailScreen extends ConsumerWidget {
                 onPressed: () async {
                   final opts = await _removeImageDialog(context);
                   if (opts != null && client != null && context.mounted) {
-                    await run(() => client.removeImage(imageId, force: opts.$1, noprune: opts.$2), 'Removed');
-                    if (context.mounted) closeRoute(context);
+                    final removed =
+                        await run(() => client.removeImage(imageId, force: opts.$1, noprune: opts.$2), 'Removed');
+                    if (removed && context.mounted) closeRoute(context);
                   }
                 },
                 child: const Text('Remove'),

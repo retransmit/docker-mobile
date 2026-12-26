@@ -10,34 +10,62 @@ import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
 import 'widgets/write_gate.dart';
 import 'logs_screen.dart';
+import 'route_is_open.dart';
 import 'exec_screen.dart';
 import 'container_stats_screen.dart';
 
-class ContainerDetailScreen extends ConsumerWidget {
+/// Runs [action] and reports how it went. [doing] is shown until it is done;
+/// [leaves] closes the screen after a success, when there is nothing left to
+/// show.
+typedef _Run = Future<void> Function(Future<void> Function() action,
+    {required String doing, required String done, bool leaves});
+
+class ContainerDetailScreen extends ConsumerStatefulWidget {
   final String containerId;
   final String containerName;
   const ContainerDetailScreen({super.key, required this.containerId, required this.containerName});
 
-  Future<void> _run(BuildContext context, WidgetRef ref, Future<void> Function() action, String okMsg) async {
+  @override
+  ConsumerState<ContainerDetailScreen> createState() => _ContainerDetailScreenState();
+}
+
+class _ContainerDetailScreenState extends ConsumerState<ContainerDetailScreen> {
+  /// What is under way, the latest last.
+  final _doing = <String>[];
+
+  Future<void> _run(Future<void> Function() action,
+      {required String doing, required String done, bool leaves = false}) async {
     final messenger = ScaffoldMessenger.of(context);
+    setState(() => _doing.add(doing));
     try {
       await action();
-      ref.invalidate(containerDetailProvider(containerId));
+      messenger.showSnackBar(SnackBar(content: Text(done)));
+      if (!mounted) return;
       ref.invalidate(containersProvider);
-      messenger.showSnackBar(SnackBar(content: Text(okMsg)));
+      if (leaves) {
+        closeRoute(context);
+      } else {
+        ref.invalidate(containerDetailProvider(widget.containerId));
+      }
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Failed: $e')));
+    } finally {
+      if (mounted) setState(() => _doing.remove(doing));
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final containerId = widget.containerId;
     final detail = ref.watch(containerDetailProvider(containerId));
+    // The name can have changed since the list was read.
+    final known = detail.valueOrNull?.name ?? '';
+    final containerName = known.isEmpty ? widget.containerName : known;
     return Scaffold(
       appBar: AppBar(
         title: Text(containerName),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(containerDetailProvider(containerId))),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(containerDetailProvider(containerId))),
         ],
       ),
       body: AnimatedSwitcher(
@@ -47,7 +75,7 @@ class ContainerDetailScreen extends ConsumerWidget {
           error: (e, _) => ErrorView(key: const ValueKey('error'), error: e, onRetry: () => ref.invalidate(containerDetailProvider(containerId)), busy: detail.isRefreshing),
           data: (c) => KeyedSubtree(
             key: const ValueKey('data'),
-            child: _Body(detail: c, containerId: containerId, containerName: containerName, onRun: _run),
+            child: _Body(detail: c, containerId: containerId, containerName: containerName, doing: _doing, run: _run),
           ),
         ),
       ),
@@ -59,8 +87,14 @@ class _Body extends ConsumerWidget {
   final ContainerDetail detail;
   final String containerId;
   final String containerName;
-  final Future<void> Function(BuildContext, WidgetRef, Future<void> Function(), String) onRun;
-  const _Body({required this.detail, required this.containerId, required this.containerName, required this.onRun});
+  final List<String> doing;
+  final _Run run;
+  const _Body(
+      {required this.detail,
+      required this.containerId,
+      required this.containerName,
+      required this.doing,
+      required this.run});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,6 +106,9 @@ class _Body extends ConsumerWidget {
         ? 'paused'
         : (!s.running && s.exitCode != null ? '${s.status} (exit ${s.exitCode})' : s.status);
     final text = Theme.of(context).textTheme;
+    // One thing at a time, except that a stop which takes long can be cut
+    // short with Kill.
+    VoidCallback? idle(VoidCallback f) => doing.isEmpty ? f : null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -142,53 +179,65 @@ class _Body extends ConsumerWidget {
         const SizedBox(height: 8),
         // Lifecycle actions (grouped under a titled Actions card)
         _InfoCard('Actions', [
+          if (doing.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 12),
+                Expanded(child: Semantics(liveRegion: true, child: Text(doing.last))),
+              ]),
+            ),
           WriteGate(child: Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               if (!s.running)
-                FilledButton.tonal(onPressed: () => onRun(context, ref, () => client.startContainer(containerId), 'Started'), child: const Text('Start')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.startContainer(containerId), doing: 'Starting...', done: 'Started')), child: const Text('Start')),
               if (s.running && !s.paused) ...[
-                FilledButton.tonal(onPressed: () => onRun(context, ref, () => client.stopContainer(containerId), 'Stopped'), child: const Text('Stop')),
-                FilledButton.tonal(onPressed: () => onRun(context, ref, () => client.restartContainer(containerId), 'Restarted'), child: const Text('Restart')),
-                FilledButton.tonal(onPressed: () => onRun(context, ref, () => client.pauseContainer(containerId), 'Paused'), child: const Text('Pause')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.stopContainer(containerId), doing: 'Stopping...', done: 'Stopped')), child: const Text('Stop')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.restartContainer(containerId), doing: 'Restarting...', done: 'Restarted')), child: const Text('Restart')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.pauseContainer(containerId), doing: 'Pausing...', done: 'Paused')), child: const Text('Pause')),
               ],
               if (s.paused)
-                FilledButton.tonal(onPressed: () => onRun(context, ref, () => client.unpauseContainer(containerId), 'Unpaused'), child: const Text('Unpause')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.unpauseContainer(containerId), doing: 'Unpausing...', done: 'Unpaused')), child: const Text('Unpause')),
               if (s.running)
                 FilledButton(
                   style: FilledButton.styleFrom(
                       backgroundColor: Theme.of(context).colorScheme.error,
                       foregroundColor: Theme.of(context).colorScheme.onError),
-                  onPressed: () async {
-                    if (await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.') && context.mounted) {
-                      HapticFeedback.mediumImpact();
-                      await onRun(context, ref, () => client.killContainer(containerId), 'Killed');
-                    }
-                  },
+                  onPressed: doing.any((d) => d != 'Stopping...' && d != 'Restarting...')
+                      ? null
+                      : () async {
+                          if (await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.') &&
+                              context.mounted) {
+                            HapticFeedback.mediumImpact();
+                            await run(() => client.killContainer(containerId), doing: 'Killing...', done: 'Killed');
+                          }
+                        },
                   child: const Text('Kill'),
                 ),
               OutlinedButton(
-                onPressed: () async {
+                onPressed: idle(() async {
                   final name = await _renameDialog(context, containerName);
                   if (name != null && name.isNotEmpty && context.mounted) {
-                    await onRun(context, ref, () => client.renameContainer(containerId, name), 'Renamed');
+                    await run(() => client.renameContainer(containerId, name), doing: 'Renaming...', done: 'Renamed');
                   }
-                },
+                }),
                 child: const Text('Rename'),
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: Theme.of(context).colorScheme.errorContainer,
                     foregroundColor: Theme.of(context).colorScheme.onErrorContainer),
-                onPressed: () async {
+                onPressed: idle(() async {
                   final opts = await _removeDialog(context);
                   if (opts != null && context.mounted) {
                     HapticFeedback.mediumImpact();
-                    await onRun(context, ref,
-                        () => client.removeContainer(containerId, force: opts.$1, removeVolumes: opts.$2), 'Removed');
+                    await run(() => client.removeContainer(containerId, force: opts.$1, removeVolumes: opts.$2),
+                        doing: 'Removing...', done: 'Removed', leaves: true);
                   }
-                },
+                }),
                 child: const Text('Remove'),
               ),
             ],

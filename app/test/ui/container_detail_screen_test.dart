@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +32,100 @@ Widget _wrap(Transport t) => ProviderScope(
       child: const MaterialApp(home: ContainerDetailScreen(containerId: 'a', containerName: 'web')),
     );
 
+/// Opens the screen from another one, as in the app.
+Future<void> _open(WidgetTester tester, Transport t) async {
+  await tester.pumpWidget(ProviderScope(
+    overrides: [transportProvider.overrideWith((ref) => t)],
+    child: MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const ContainerDetailScreen(containerId: 'a', containerName: 'web'))),
+          child: const Text('open'),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+/// Holds every POST back until [release].
+class _SlowPosts extends FakeTransport {
+  final _gates = <Completer<void>>[];
+  void release() {
+    for (final g in _gates) {
+      if (!g.isCompleted) g.complete();
+    }
+  }
+
+  @override
+  Future<http.Response> post(String path, {Map<String, String>? query, Object? body, Map<String, String>? headers}) async {
+    final answer = await super.post(path, query: query, body: body, headers: headers);
+    final gate = Completer<void>();
+    _gates.add(gate);
+    await gate.future;
+    return answer;
+  }
+}
+
 void main() {
+  testWidgets('a stop that takes long shows, blocks the rest, and can be cut short', (tester) async {
+    final t = _SlowPosts()
+      ..onGet('/containers/a/json', (_) => http.Response(
+          '{"Id":"a","Name":"/web","Config":{"Image":"nginx"},"State":{"Status":"running","Running":true,"Paused":false}}', 200))
+      ..onPost(RegExp('.*'), (_) => http.Response('', 204));
+    await _open(tester, t);
+    bool enabled(String label) =>
+        tester.widget<ButtonStyleButton>(find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>())).enabled;
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(find.text('Stopping...'), findsOneWidget);
+    for (final other in ['Stop', 'Restart', 'Pause', 'Rename', 'Remove']) {
+      expect(enabled(other), isFalse, reason: other);
+    }
+    expect(enabled('Kill'), isTrue);
+    await tester.tap(find.text('Kill'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Confirm'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Killing...'), findsOneWidget);
+    expect(enabled('Kill'), isFalse);
+    t.release();
+    await tester.pumpAndSettle();
+    expect(find.text('Killing...'), findsNothing);
+    expect(find.text('Stopping...'), findsNothing);
+    expect(enabled('Stop'), isTrue);
+    expect(t.posts.map((c) => c.path), containsAllInOrder(['/containers/a/stop', '/containers/a/kill']));
+  });
+
+  testWidgets('after a rename the title is the new name', (tester) async {
+    var name = '/web';
+    final t = FakeTransport()
+      ..onPost(RegExp('.*'), (_) => http.Response('', 204))
+      ..onGet('/containers/a/json', (_) => http.Response(
+          '{"Id":"a","Name":"$name","Config":{"Image":"nginx"},"State":{"Status":"running","Running":true,"Paused":false}}', 200));
+    await _open(tester, t);
+    expect(find.widgetWithText(AppBar, 'web'), findsOneWidget);
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    name = '/shop';
+    await tester.enterText(find.byType(TextField), 'shop');
+    await tester.tap(find.widgetWithText(TextButton, 'Rename'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'shop'), findsOneWidget);
+  });
+
+  testWidgets('a removal that fails leaves the screen open', (tester) async {
+    await _open(tester, containerFake(status: 'exited', running: false, actionStatus: 409));
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Failed'), findsOneWidget);
+    expect(find.byType(ContainerDetailScreen), findsOneWidget);
+  });
+
   testWidgets('renders detail and a stopped container offers Start', (tester) async {
     final t = containerFake(status: 'exited', running: false);
     await tester.pumpWidget(_wrap(t));
@@ -78,10 +173,9 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Stop'), findsNothing);
   });
 
-  testWidgets('Remove opens a confirmation dialog and confirming calls delete', (tester) async {
+  testWidgets('Remove opens a confirmation dialog and confirming deletes and goes back', (tester) async {
     final t = containerFake(status: 'exited', running: false);
-    await tester.pumpWidget(_wrap(t));
-    await tester.pumpAndSettle();
+    await _open(tester, t);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
@@ -92,7 +186,8 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Remove'));
     await tester.pumpAndSettle();
     expect(t.calls.where((c) => c.method == 'DELETE').map((c) => c.path), contains('/containers/a'));
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('open'), findsOneWidget);
+    expect(find.byType(ContainerDetailScreen), findsNothing);
   });
 
   testWidgets('a failing action shows an error snackbar', (tester) async {

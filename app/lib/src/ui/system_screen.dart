@@ -34,7 +34,7 @@ class SystemScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('System'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(systemDashboardProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(systemDashboardProvider)),
           IconButton(
             icon: const Icon(Icons.bolt),
             tooltip: 'Events',
@@ -218,7 +218,8 @@ Future<(bool, bool)?> _pruneDialog(BuildContext context) {
           children: [
             const Text('Removes stopped containers, unused networks, dangling images, and build cache.'),
             SwitchListTile(title: const Text('All unused images'), value: allImages, onChanged: (val) => setState(() => allImages = val)),
-            SwitchListTile(title: const Text('Also unused volumes'), value: includeVolumes, onChanged: (val) => setState(() => includeVolumes = val)),
+            SwitchListTile(title: const Text('Also unused volumes'),
+              subtitle: const Text('Docker 23 and newer keeps those with a name'), value: includeVolumes, onChanged: (val) => setState(() => includeVolumes = val)),
           ],
         ),
         actions: [
