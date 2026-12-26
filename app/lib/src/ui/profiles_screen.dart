@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../connect/connection_launcher.dart';
+import '../connect/pair_flow.dart';
 import '../session/session_state.dart';
 import '../state/providers.dart';
+import '../storage/credential_store.dart';
 import '../storage/profile_store.dart';
 import 'connection_screen.dart';
 import 'settings_screen.dart';
@@ -33,8 +35,8 @@ class ProfilesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profiles = ref.watch(profilesProvider);
-    final (status, sessionProfileId, sessionProfileName, sessionError) =
-        ref.watch(sessionProvider.select((s) => (s.status, s.profile?.id, s.profile?.name, s.error)));
+    final (status, sessionProfileId, sessionProfileName, sessionError, removed) = ref.watch(
+        sessionProvider.select((s) => (s.status, s.profile?.id, s.profile?.name, s.error, s.removedFromAgent)));
     // While a connect is in flight the screen is busy: nothing on it reacts but Settings and
     // the Cancel in the bar at the bottom.
     final connecting = status == SessionStatus.connecting;
@@ -134,6 +136,15 @@ class ProfilesScreen extends ConsumerWidget {
                                 Expanded(child: MonoText(p.host, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
                               ],
                             ),
+                            if (p.agent != null && (!p.agent!.isEncrypted || p.agent!.role == AgentRole.readonly))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Wrap(spacing: 8, runSpacing: 4, children: [
+                                  if (!p.agent!.isEncrypted) const MetaChip('Not encrypted', icon: Icons.lock_open),
+                                  if (p.agent!.role == AgentRole.readonly)
+                                    const MetaChip('Read-only', icon: Icons.visibility),
+                                ]),
+                              ),
                             if (status == SessionStatus.disconnected && sessionError != null && sessionProfileId == p.id)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
@@ -141,6 +152,11 @@ class ProfilesScreen extends ConsumerWidget {
                                   sessionError.message,
                                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.error),
                                 ),
+                              ),
+                            if (status == SessionStatus.disconnected && removed && sessionProfileId == p.id)
+                              TextButton(
+                                onPressed: () => pairAndConnect(context, ref, replacing: p),
+                                child: const Text('Pair again'),
                               ),
                           ],
                         ),
@@ -150,14 +166,18 @@ class ProfilesScreen extends ConsumerWidget {
                           onSelected: (v) async {
                             if (v == 'edit') {
                               await _openEditor(context, ref, editing: p);
+                            } else if (v == 'pair') {
+                              await pairAndConnect(context, ref, replacing: p);
                             } else if (v == 'delete') {
                               await ref.read(profileStoreProvider).delete(p.id);
                               ref.invalidate(profilesProvider);
                             }
                           },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'edit', child: Text('Edit')),
-                            PopupMenuItem(value: 'delete', child: Text('Delete')),
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                            if (p.kind == ConnectionKind.agent)
+                              const PopupMenuItem(value: 'pair', child: Text('Pair again')),
+                            const PopupMenuItem(value: 'delete', child: Text('Delete')),
                           ],
                         ),
                       ),

@@ -1,5 +1,6 @@
 import '../api/docker_error.dart';
 import '../api/models/system_info.dart';
+import '../storage/credential_store.dart';
 import '../storage/profile_store.dart';
 import '../transport/transport.dart';
 
@@ -17,6 +18,10 @@ class SessionState {
   /// Negotiated Engine API version, e.g. "1.45".
   final String? apiVersion;
   final VersionInfo? daemon;
+
+  /// What the agent lets this phone do; [AgentRole.full] for everything
+  /// that is not an agent.
+  final AgentRole role;
   final DockerError? error;
 
   /// 1-based reconnect attempt while reconnecting; 0 otherwise.
@@ -35,12 +40,18 @@ class SessionState {
     this.transport,
     this.apiVersion,
     this.daemon,
+    this.role = AgentRole.full,
     this.error,
     this.attempt = 0,
     this.foreground = true,
     this.warning,
     this.sessionId = 0,
   });
+
+  bool get readOnly => role == AgentRole.readonly;
+
+  /// The agent no longer knows the token this phone got by pairing.
+  bool get removedFromAgent => error?.statusCode == 401 && (profile?.agent?.isDeviceToken ?? false);
 
   bool get isLive => status == SessionStatus.connected && foreground;
 
@@ -56,6 +67,7 @@ class SessionState {
     Transport? transport,
     String? apiVersion,
     VersionInfo? daemon,
+    AgentRole? role,
     DockerError? error,
     bool clearError = false,
     int? attempt,
@@ -70,6 +82,7 @@ class SessionState {
         transport: transport ?? this.transport,
         apiVersion: apiVersion ?? this.apiVersion,
         daemon: daemon ?? this.daemon,
+        role: role ?? this.role,
         error: clearError ? null : (error ?? this.error),
         attempt: attempt ?? this.attempt,
         foreground: foreground ?? this.foreground,

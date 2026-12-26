@@ -8,6 +8,7 @@ import 'volume_detail_screen.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/write_gate.dart';
 
 class VolumesScreen extends ConsumerWidget {
   const VolumesScreen({super.key});
@@ -19,12 +20,12 @@ class VolumesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Volumes'),
         actions: [
-          IconButton(
+          WriteGate(child: IconButton(
             tooltip: 'Create',
             icon: const Icon(Icons.add),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VolumeCreateSheet())),
-          ),
-          IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref)),
+          )),
+          WriteGate(child: IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(volumesProvider)),
         ],
       ),

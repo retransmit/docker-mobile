@@ -19,9 +19,8 @@ List<int> _unb64(Object? s) => base64Url.decode(base64Url.normalize(s! as String
 /// The agent's side of a pairing: checks the phone's proof against
 /// [identity], its own certificate, and proves itself in turn.
 class _Agent {
-  _Agent({this.identity = '', this.code = _code});
+  _Agent({this.identity = ''});
   final String identity;
-  final String code;
 
   /// Overrides fields of a good answer.
   Map<String, Object?> change = {};
@@ -34,7 +33,7 @@ class _Agent {
     bodies.add(body);
     final phone = _unb64(body['nonce']);
     final f = identity.isEmpty ? <int>[] : fingerprintBytes(identity)!;
-    final key = stretchCode(code, phone);
+    final key = stretchCode(_code, phone);
     if (!sameBytes(_unb64(body['proof']), phoneProof(key, f, phone))) {
       r.response.statusCode = 403;
       r.response.write('{"message":"The pairing code is wrong"}');

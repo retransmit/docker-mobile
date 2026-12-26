@@ -60,6 +60,10 @@ final sessionProvider = StateNotifierProvider<DockerSession, SessionState>((ref)
   );
 });
 
+/// The agent gave this phone read-only access: actions that change something
+/// are shown as not available (see `WriteGate`). The agent refuses them anyway.
+final readOnlyProvider = Provider<bool>((ref) => ref.watch(sessionProvider.select((s) => s.readOnly)));
+
 /// The active transport, derived from the session. Null = not connected.
 final transportProvider = Provider<Transport?>((ref) => ref.watch(sessionProvider.select((s) => s.transport)));
 

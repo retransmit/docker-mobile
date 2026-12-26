@@ -48,7 +48,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           SystemScreen(active: _index == 4),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (ref.watch(readOnlyProvider))
+          Material(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.visibility, size: 16),
+                SizedBox(width: 8),
+                Text('Read-only'),
+              ]),
+            ),
+          ),
+        NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) { HapticFeedback.selectionClick(); setState(() => _index = i); },
         destinations: const [
@@ -58,7 +71,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.storage), label: 'Volumes'),
           NavigationDestination(icon: Icon(Icons.monitor_heart), label: 'System'),
         ],
-      ),
+        ),
+      ]),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/providers.dart';
 import 'route_is_open.dart';
 import 'widgets/error_view.dart';
+import 'widgets/write_gate.dart';
 
 class VolumeDetailScreen extends ConsumerWidget {
   final String volumeName;
@@ -36,7 +37,7 @@ class VolumeDetailScreen extends ConsumerWidget {
                 for (final e in v.options.entries) Text('${e.key} = ${e.value}'),
               ],
               const SizedBox(height: 16),
-              ElevatedButton(
+              WriteGate(child: ElevatedButton(
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   final force = await _removeDialog(context);
@@ -52,7 +53,7 @@ class VolumeDetailScreen extends ConsumerWidget {
                   }
                 },
                 child: const Text('Remove'),
-              ),
+              )),
             ],
           );
         },

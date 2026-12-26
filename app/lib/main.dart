@@ -2,6 +2,7 @@ import 'package:dynamic_system_colors/dynamic_system_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/connect/pair_flow.dart';
 import 'src/state/theme_provider.dart';
 import 'src/theme/app_theme.dart';
 import 'src/ui/profiles_screen.dart';
@@ -35,7 +36,7 @@ class DockerMobileApp extends ConsumerWidget {
           themeMode: settings.mode,
           navigatorKey: _navigatorKey,
           builder: (context, child) => SessionBannerHost(navigatorKey: _navigatorKey, child: child!),
-          home: const ProfilesScreen(),
+          home: const PairLinkHost(child: ProfilesScreen()),
         );
       },
     );
