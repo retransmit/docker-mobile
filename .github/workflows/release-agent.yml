@@ -2,8 +2,9 @@ name: release-agent
 
 # A pushed tag agent/vX.Y.Z makes a release of the agent out of that commit:
 #
-#   1. checks: go vet, the tests with the race detector, known
-#      vulnerabilities, and the image built and run on this machine
+#   1. checks: go vet, the tests with the race detector, the release
+#      scripts, known vulnerabilities, and an image built from the same
+#      Dockerfile and arguments and run on this machine
 #   2. archives for Linux and macOS, with checksums and build provenance
 #   3. the image for amd64 and arm64, pushed to ghcr.io by its digest alone,
 #      and signed
@@ -28,7 +29,11 @@ name: release-agent
 #
 # A release that was published is not built again, and a version that names
 # an image is not given to another one. A run that failed half way can be
-# run again.
+# run again with "Re-run failed jobs". Not with "Re-run all jobs": that
+# builds the image anew, under another digest, and once the version names
+# the first one the new one is refused. GitHub lets one release wait for the
+# names while another is giving them; a third in that moment is cancelled,
+# and "Re-run failed jobs" brings it back.
 #
 # Actions are pinned to a commit; the comment after each says which release
 # that is. Every job has only the permissions it uses.
@@ -107,14 +112,18 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race ./...
+      - name: The release scripts
+        working-directory: .
+        run: agent/scripts/release-test.sh
       # Run with the Go of the release, this also finds what is known about
       # that Go's own library: a release is not built with a Go that needs
       # patching.
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
-  # The image as this release builds it, run on this machine before anything
-  # is pushed.
+  # An image from the same Dockerfile and arguments as the one released, for
+  # this machine alone, run here before anything is pushed. The one that is
+  # pushed is built for both architectures by the job "image".
   image-test:
     needs: prepare
     runs-on: ubuntu-24.04
