@@ -174,6 +174,7 @@ class _CreateContainerScreenState extends ConsumerState<CreateContainerScreen> {
             ],
             onChanged: (v) => setState(() => _network = v),
           ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String?>(
             initialValue: _restart,
             decoration: const InputDecoration(labelText: 'Restart policy'),
@@ -186,6 +187,7 @@ class _CreateContainerScreenState extends ConsumerState<CreateContainerScreen> {
             ],
             onChanged: (v) => setState(() => _restart = v),
           ),
+          const SizedBox(height: 12),
           Row(children: [
             Expanded(child: AppTextField(controller: _memory, label: 'Memory (MB)', icon: Icons.memory, keyboardType: TextInputType.number)),
             const SizedBox(width: 8),

@@ -33,8 +33,8 @@ void main() {
     // Let the FutureProvider resolve.
     await tester.pumpAndSettle();
 
-    expect(find.text('/web'), findsOneWidget);
-    expect(find.text('/db'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
+    expect(find.text('db'), findsOneWidget);
     expect(find.textContaining('nginx'), findsOneWidget);
     // New card-row structure: image as monospace, state as a status pill.
     expect(find.byType(MonoText), findsNWidgets(2));
@@ -101,7 +101,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, 2);
     expect(find.byType(ErrorView), findsNothing);
-    expect(find.text('/web'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
   });
 
   testWidgets('Retry keeps retrying on repeated failure', (tester) async {
@@ -167,7 +167,7 @@ void main() {
       child: const MaterialApp(home: ContainersScreen()),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('/web'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
 
     await tester.fling(find.byType(ListView).first, const Offset(0, 300), 1000);
     await tester.pumpAndSettle();
@@ -202,7 +202,7 @@ void main() {
     await container.read(sessionProvider.notifier).connect(const ConnectionProfile(
         id: '1', name: 'A', kind: ConnectionKind.agent, agent: AgentCredentials(baseUri: 'http://h:1', token: 't')));
     await tester.pumpAndSettle();
-    expect(find.text('/web'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
 
     // The events stream breaks and the session reconnects through the second daemon.
     d1.events.addError(const DockerError(DockerErrorKind.network, 'reset'));
@@ -212,7 +212,7 @@ void main() {
     expect(container.read(transportProvider), same(d2.transport));
     expect(d2.transport.calls.where((c) => c.path.endsWith('/containers/json')), hasLength(1)); // refetch in flight
     expect(find.byType(SkeletonList), findsNothing);
-    expect(find.text('/web'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
 
     // The refetch never answers: let it time out so that no timer outlives the test.
     await tester.pump(kRequestTimeout);

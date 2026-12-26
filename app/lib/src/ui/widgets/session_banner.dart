@@ -48,9 +48,13 @@ class SessionBanner extends ConsumerWidget {
                   const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      'Reconnecting... (attempt $attempt of $max)',
-                      style: TextStyle(color: scheme.onSecondaryContainer),
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        'Reconnecting... (attempt $attempt of $max)',
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
                     ),
                   ),
                   TextButton(
@@ -80,11 +84,15 @@ class SessionBanner extends ConsumerWidget {
                       Icon(Icons.cloud_off, color: scheme.onErrorContainer),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          error?.message ?? 'Connection lost',
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: scheme.onErrorContainer),
+                        child: Semantics(
+                          container: true,
+                          liveRegion: true,
+                          child: Text(
+                            error?.message ?? 'Connection lost',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: scheme.onErrorContainer),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -139,7 +147,9 @@ class SessionBannerHost extends ConsumerWidget {
           child: MediaQuery.removePadding(
             context: context,
             removeTop: visible, // the banner already sits under the status bar
-            child: child,
+            // A route hides from screen readers whatever was painted before
+            // it, up to the nearest container: without one, the banner too.
+            child: Semantics(container: true, explicitChildNodes: true, child: child),
           ),
         ),
       ],

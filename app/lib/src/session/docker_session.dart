@@ -41,7 +41,10 @@ class DockerSession extends StateNotifier<SessionState> {
     void Function()? onProfilesChanged,
     Duration eventsDebounce = const Duration(milliseconds: 500),
     Duration dashboardDebounce = const Duration(seconds: 2),
+    Duration heartbeat = kHeartbeatInterval,
   })  : _factory = transportFactory,
+        // ignore: prefer_initializing_formals
+        _heartbeat = heartbeat,
         // ignore: prefer_initializing_formals
         _policy = policy,
         // ignore: prefer_initializing_formals
@@ -83,6 +86,9 @@ class DockerSession extends StateNotifier<SessionState> {
 
   DockerApiClient? _client;
   Timer? _retryTimer;
+
+  final Duration _heartbeat;
+  Timer? _heartbeatTimer;
 
   /// Attempts used by reconnects whose events stream has not yet stayed up
   /// for the policy cap; the next loss continues from here.
@@ -156,6 +162,7 @@ class DockerSession extends StateNotifier<SessionState> {
       );
       _hub.start();
       if (!state.foreground) _hub.pause();
+      _scheduleHeartbeat();
       return true;
     } on HostKeyMismatchException {
       // A superseded handshake must not raise the trust dialog.
@@ -188,6 +195,7 @@ class DockerSession extends StateNotifier<SessionState> {
     if (!mounted || state.status != SessionStatus.connected) return;
     // Drop pending refreshes too: they would hit the dead connection, and a reconnect refreshes everything.
     _hub.stop();
+    _stopHeartbeat();
     _settleTimer?.cancel();
     _settleTimer = null;
     if (_unsettled >= _policy.maxAttempts) {
@@ -230,7 +238,52 @@ class DockerSession extends StateNotifier<SessionState> {
     super.dispose();
   }
 
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  void _scheduleHeartbeat() {
+    _stopHeartbeat();
+    if (!state.foreground || state.status != SessionStatus.connected) return;
+    _heartbeatTimer = Timer(_heartbeat, () {
+      _heartbeatTimer = null;
+      unawaited(_checkAlive());
+    });
+  }
+
+  /// Asks the daemon for a sign of life. Only a connection that does not work
+  /// counts as lost: a daemon that answers with an error is there.
+  Future<void> _checkAlive() async {
+    final gen = _generation;
+    final client = _client;
+    if (client == null) return;
+    bool stale() =>
+        !_current(gen) ||
+        !identical(client, _client) ||
+        state.status != SessionStatus.connected ||
+        !state.foreground;
+    // A busy daemon can be slow once; it gets a second chance.
+    for (var slow = 0;;) {
+      if (stale()) return;
+      try {
+        await client.ping().timeout(kHeartbeatTimeout);
+      } catch (e) {
+        if (stale()) return;
+        final error = DockerError.wrap(e);
+        if (error.kind == DockerErrorKind.timeout && slow++ == 0) continue;
+        if (error.kind == DockerErrorKind.network || error.kind == DockerErrorKind.timeout) {
+          livenessLost(error);
+          return;
+        }
+      }
+      break;
+    }
+    if (!stale()) _scheduleHeartbeat();
+  }
+
   void _stopActivity() {
+    _stopHeartbeat();
     _retryTimer?.cancel();
     _retryTimer = null;
     _settleTimer?.cancel();
@@ -305,6 +358,7 @@ class DockerSession extends StateNotifier<SessionState> {
       unawaited(_closeQuietly(old));
       // The events stream first: a refresh that throws must not leave the session without it.
       if (state.foreground) _hub.resume();
+      _scheduleHeartbeat();
       // What is on screen was fetched over the old transport: refresh it in place.
       _invalidator.all();
     } on HostKeyMismatchException {
@@ -340,6 +394,7 @@ class DockerSession extends StateNotifier<SessionState> {
       // Pending refreshes too: they would fire in the background, possibly on a
       // connection that died there, and the return refreshes everything.
       _hub.stop();
+      _stopHeartbeat();
       _retryTimer?.cancel();
       _retryTimer = null;
     } else if (s == AppLifecycleState.resumed) {
@@ -373,6 +428,7 @@ class DockerSession extends StateNotifier<SessionState> {
       if (!_current(gen) || !identical(client, _client)) return;
       if (state.status != SessionStatus.connected || !state.foreground) return;
       _hub.resume();
+      _scheduleHeartbeat();
       // The daemon keeps only a bounded backlog of events: what happened meanwhile may be gone from it.
       _invalidator.all();
     } catch (e) {
@@ -421,6 +477,12 @@ class DockerSession extends StateNotifier<SessionState> {
     if (blocked) {
       return DockerError(error.kind, 'Too many failed attempts from this address. Try again in a few minutes.',
           statusCode: 429, cause: error.cause);
+    }
+    if (profile.kind == ConnectionKind.tls && error.message.contains('CERTIFICATE_VERIFY_FAILED')) {
+      return DockerError(error.kind,
+          'The certificate of the server is not trusted. If it comes from a CA of your own, as Docker\'s usually '
+          'does, add the CA certificate to this connection.',
+          cause: error.cause);
     }
     final identity = error.cause;
     // Paired with no certificate to remember means that the server had one

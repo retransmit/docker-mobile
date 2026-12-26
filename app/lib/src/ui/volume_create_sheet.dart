@@ -63,7 +63,9 @@ class _VolumeCreateSheetState extends ConsumerState<VolumeCreateSheet> {
         padding: const EdgeInsets.all(16),
         children: [
           TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name')),
+          const SizedBox(height: 12),
           TextField(controller: _driver, decoration: const InputDecoration(labelText: 'Driver')),
+          const SizedBox(height: 8),
           const Divider(),
           KeyValueEditor(title: 'Labels', onChanged: (m) => _labels = m),
           const Divider(),

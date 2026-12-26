@@ -223,4 +223,28 @@ void main() {
     await tester.pump();
     expect(find.text('top inset 0.0'), findsOneWidget);
   });
+
+  testWidgets('a screen reader reaches the banner, above every route', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sessionProvider.overrideWith((ref) => StubSession(const SessionState(
+              status: SessionStatus.failed,
+              error: DockerError(DockerErrorKind.network, 'gone'),
+            ))),
+      ],
+      child: MaterialApp(
+        navigatorKey: key,
+        builder: (context, child) => SessionBannerHost(navigatorKey: key, child: child!),
+        home: const Scaffold(body: Text('screen')),
+      ),
+    ));
+    key.currentState!.push(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('second'))));
+    await tester.pumpAndSettle();
+    for (final label in ['gone', 'Retry', 'second']) {
+      expect(find.semantics.byLabel(label), findsOne, reason: label);
+    }
+    semantics.dispose();
+  });
 }

@@ -140,7 +140,7 @@ void main() {
     int listFetches(FakeDaemon d) => d.transport.calls.where((c) => c.path.endsWith('/containers/json')).length;
     // Home is as it was: the list is up and no tab, shown or not, fell back to a skeleton or an error.
     void expectHomeUntouched() {
-      expect(find.text('/web'), findsOneWidget);
+      expect(find.text('web'), findsOneWidget);
       expect(find.byType(SkeletonList, skipOffstage: false), findsNothing);
       expect(find.byType(SkeletonCards, skipOffstage: false), findsNothing);
       expect(find.byType(ErrorView, skipOffstage: false), findsNothing);
@@ -151,7 +151,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(session().status, SessionStatus.connected);
     expectHomeUntouched();
-    expect(find.text('/db'), findsNothing);
+    expect(find.text('db'), findsNothing);
 
     // The connection drops. The reconnect banner shows over Home, which stays as it is.
     d1.events.addError(const DockerError(DockerErrorKind.network, 'reset'));
@@ -177,7 +177,7 @@ void main() {
     expect(session().transport, same(d2.transport));
     expect(d1.transport.closed, isTrue);
     expect(find.textContaining('Reconnecting'), findsNothing);
-    expect(find.text('/db'), findsOneWidget);
+    expect(find.text('db'), findsOneWidget);
     expectHomeUntouched();
     expect(listFetches(d1), 1);
     // What the reconnect cost: the probe, the events stream and one fetch of each list. The

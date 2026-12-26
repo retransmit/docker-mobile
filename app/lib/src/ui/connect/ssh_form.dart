@@ -109,6 +109,7 @@ class _SshFormState extends ConsumerState<SshForm> with ProfileFormSave<SshForm>
           selected: {_authMethod},
           onSelectionChanged: (s) => setState(() => _authMethod = s.first),
         ),
+        const SizedBox(height: 12),
         if (_authMethod == SshAuthMethod.password)
           AppTextField(key: const ValueKey('ssh-password'), controller: _password, label: 'Password', icon: Icons.lock, obscure: true, last: true, onSubmit: saveAndConnect)
         else ...[

@@ -71,6 +71,17 @@ void main() {
     expect(find.text('open'), findsOneWidget); // popped back to the base route
   });
 
+  testWidgets('a removal that fails leaves the screen open', (tester) async {
+    final t = imageFake()..onDelete(RegExp('.*'), (_) => http.Response('{"message":"must be forced"}', 409));
+    await _open(tester, t);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('must be forced'), findsOneWidget);
+    expect(find.byType(ImageDetailScreen), findsOneWidget);
+  });
+
   testWidgets('a screen closed underneath a pending remove does not close the screen below', (tester) async {
     final t = HeldTransport();
     await _open(tester, imageFake(t));

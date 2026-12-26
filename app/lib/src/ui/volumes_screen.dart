@@ -26,7 +26,7 @@ class VolumesScreen extends ConsumerWidget {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VolumeCreateSheet())),
           )),
           WriteGate(child: IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref))),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(volumesProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(volumesProvider)),
         ],
       ),
       body: AnimatedSwitcher(
@@ -64,7 +64,9 @@ class VolumesScreen extends ConsumerWidget {
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: list.length,
-                    itemBuilder: (context, i) {
+                    // A context of its own per row: the list's own does not rebuild
+                    // open rows when the phone goes from light to dark.
+                    itemBuilder: (_, i) => Builder(builder: (context) {
                       final v = list[i];
             return Card(
               child: ListTile(
@@ -77,7 +79,7 @@ class VolumesScreen extends ConsumerWidget {
                 ),
               ),
             );
-                    },
+                    }),
                   ),
           ),
         ),
@@ -91,7 +93,7 @@ class VolumesScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Prune volumes'),
-        content: const Text('Remove all unused (anonymous) volumes?'),
+        content: const Text('Remove the volumes that no container uses? Docker 23 and newer keeps those with a name.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Prune')),

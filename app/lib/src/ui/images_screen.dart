@@ -33,7 +33,7 @@ class ImagesScreen extends ConsumerWidget {
             icon: const Icon(Icons.cleaning_services),
             onPressed: () => _prune(context, ref),
           )),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(imagesProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(imagesProvider)),
         ],
       ),
       body: AnimatedSwitcher(
@@ -71,7 +71,9 @@ class ImagesScreen extends ConsumerWidget {
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: list.length,
-                    itemBuilder: (context, i) {
+                    // A context of its own per row: the list's own does not rebuild
+                    // open rows when the phone goes from light to dark.
+                    itemBuilder: (_, i) => Builder(builder: (context) {
                       final img = list[i];
             final name = _name(img.repoTags, img.id);
             final shortId = img.id.length > 19 ? img.id.substring(7, 19) : img.id;
@@ -86,7 +88,7 @@ class ImagesScreen extends ConsumerWidget {
                 ),
               ),
             );
-                    },
+                    }),
                   ),
           ),
         ),

@@ -60,6 +60,7 @@ class ProfilesScreen extends ConsumerWidget {
               // Home, while the Scaffold still animates the previous one out. Two heroes with one
               // tag in the route being left is an error.
               heroTag: null,
+              tooltip: 'Add connection',
               onPressed: () => _openEditor(context, ref),
               child: const Icon(Icons.add),
             ),
