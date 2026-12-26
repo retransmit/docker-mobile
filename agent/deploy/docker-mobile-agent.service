@@ -8,8 +8,8 @@
 # Pair a phone, as root:
 #   docker-mobile-agent pair
 #
-# Pairing needs an app that can pair. The app up to 1.0.1 cannot; the guide
-# says how to set the agent up for it.
+# Pairing needs the app from version 1.1.0 on. The guide says how to set the
+# agent up for an older one.
 
 [Unit]
 Description=docker-mobile agent
