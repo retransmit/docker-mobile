@@ -201,7 +201,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
   /// Said when the code is of another agent than the one that is paired again.
   String? get _anotherAgent {
     final known = widget.replacing?.agent?.pinnedFingerprint, shown = _link?.fingerprint;
-    if (known == null || shown == null || known == shown) return null;
+    if (known == null || _link == null || known == shown) return null;
     return 'This is another agent than the one saved as "${widget.replacing!.name}", or that one was set up anew. '
         'Pairing replaces the saved connection.';
   }

@@ -36,6 +36,15 @@ FakeDaemon _agent(int status, String body) =>
 FakeDaemon _stranger({String? expected = 'OLD'}) =>
     FakeDaemon()..transport.throwOn('GET', '/_ping', ServerIdentityException('NEW', expected: expected));
 
+class _ReadOnlyStore extends InMemoryProfileStore {
+  int attempts = 0;
+  @override
+  Future<void> update(ConnectionProfile profile) async {
+    attempts++;
+    throw StateError('keystore');
+  }
+}
+
 void main() {
   test('the agent says what the phone may do, and the connection remembers it', () async {
     final (session, store, _) = await _session([_agent(200, '{"device":{"id":"x","role":"readonly"}}').transport]);
@@ -70,9 +79,38 @@ void main() {
   });
 
   test('a removed phone is told so also once the agent blocks its address', () async {
-    final (session, _, _) = await _session([FakeDaemon(pingStatus: 429).transport]);
+    final (session, _, _) = await _session(
+        [FakeDaemon(pingStatus: 429, pingMessage: 'Too many failed attempts from this address').transport]);
     await session.connect(_paired);
     expect(session.state.removedFromAgent, isTrue);
+  });
+
+  test('a proxy that limits requests has not removed the phone', () async {
+    final (session, _, _) = await _session([FakeDaemon(pingStatus: 429, pingMessage: 'slow down').transport]);
+    await session.connect(_paired);
+    expect(session.state.removedFromAgent, isFalse);
+    expect(session.state.error!.message, 'slow down');
+  });
+
+  test('a level that cannot be saved does not end a reconnect', () async {
+    final first = FakeDaemon();
+    final store = _ReadOnlyStore();
+    final session = DockerSession(
+      transportFactory:
+          FakeTransportFactory([first.transport, _agent(200, '{"device":{"role":"readonly"}}').transport]),
+      policy: immediatePolicy(),
+      lifecycle: ManualLifecycleSource(),
+      invalidator: RecordingInvalidator(),
+      profileStore: store,
+    );
+    addTearDown(session.dispose);
+    await session.connect(_paired);
+    await pumpEventQueue();
+    await first.events.close();
+    await pumpEventQueue();
+    expect(store.attempts, 1);
+    expect(session.state.status, SessionStatus.connected);
+    expect(session.state.readOnly, isTrue);
   });
 
   test('a phone paired through a proxy is never asked to trust another certificate', () async {

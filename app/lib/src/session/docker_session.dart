@@ -270,7 +270,13 @@ class DockerSession extends StateNotifier<SessionState> {
         await _closeQuietly(built.transport);
         return;
       }
-      final learned = await _persistLearned(profile, null, null, probe.role);
+      var learned = profile;
+      try {
+        learned = await _persistLearned(profile, null, null, probe.role);
+      } catch (_) {
+        // The connection is fine. The role is in the state, and is saved the
+        // next time.
+      }
       if (!_current(gen) || state.status != SessionStatus.reconnecting) {
         await _closeQuietly(built.transport);
         return;
@@ -405,12 +411,14 @@ class DockerSession extends StateNotifier<SessionState> {
     final error = DockerError.wrap(e);
     final paired = profile.agent?.isDeviceToken ?? false;
     // An agent takes the valid token of a phone also from an address it
-    // blocks. To a paired phone, being blocked means that it was removed.
-    if (paired && (error.statusCode == 401 || error.statusCode == 429)) {
+    // blocks. To a paired phone, being blocked means that it was removed. A
+    // proxy in front of the agent has its own reasons, and its own words.
+    final blocked = error.statusCode == 429 && error.message.contains('Too many failed attempts from this address');
+    if (paired && (error.statusCode == 401 || blocked)) {
       return DockerError(error.kind, 'This phone was removed from the agent. Pair it again to use it.',
           statusCode: 401, cause: error.cause);
     }
-    if (error.statusCode == 429) {
+    if (blocked) {
       return DockerError(error.kind, 'Too many failed attempts from this address. Try again in a few minutes.',
           statusCode: 429, cause: error.cause);
     }

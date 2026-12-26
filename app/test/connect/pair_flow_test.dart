@@ -195,6 +195,23 @@ void main() {
     expect(app.requests, isEmpty);
   });
 
+  testWidgets('of two links at the same moment only the first opens', (tester) async {
+    final app = _App();
+    await app.start(tester);
+    app.links
+      ..add(_link)
+      ..add(_link.replaceFirst('nas.lan', 'evil.lan'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen, skipOffstage: false), findsOneWidget);
+    expect(find.text('nas.lan:8443'), findsOneWidget);
+    // Once it is closed, the next one opens again.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    app.links.add(_link);
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsOneWidget);
+  });
+
   testWidgets('a link cannot cover a pairing that the user started', (tester) async {
     final app = _App();
     await app.start(tester, daemons: [FakeDaemon().transport]);
@@ -245,6 +262,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('another agent than the one saved as "Old"'), findsOneWidget);
     expect(tester.widget<TextField>(_field('Port')).controller!.text, '9999');
+    // A code for a proxy names no agent at all: that is said as well.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.text('Pair again'));
+    await _tap(tester, find.byTooltip('Scan QR code'));
+    app.scan('dockermobile://pair?v=1&c=K7QM2XPA9TRC&s=https&h=evil.lan');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('another agent than the one saved as "Old"'), findsOneWidget);
   });
 
   testWidgets('a link while connected: the old connection ends only when the new one is there', (tester) async {

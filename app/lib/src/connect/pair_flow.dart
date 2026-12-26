@@ -50,6 +50,10 @@ class PairLinkHost extends ConsumerStatefulWidget {
 class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   StreamSubscription<String>? _sub;
 
+  /// A link opened a screen. Known at once, while the screen counts itself
+  /// only when it is built: two links can come before that.
+  bool _open = false;
+
   @override
   void initState() {
     super.initState();
@@ -65,7 +69,7 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   Future<void> _onLink(String text) async {
     if (!mounted || !PairingLink.looksLikeOne(text)) return;
     // Nothing may slip in under the user's finger.
-    if (ref.read(pairingInProgressProvider).screens > 0) return;
+    if (_open || ref.read(pairingInProgressProvider).screens > 0) return;
     final PairingLink link;
     try {
       link = PairingLink.parse(text);
@@ -73,7 +77,13 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
-    final saved = await _openPairing(context, link: link, fromOutside: true);
+    _open = true;
+    final ConnectionProfile? saved;
+    try {
+      saved = await _openPairing(context, link: link, fromOutside: true);
+    } finally {
+      _open = false;
+    }
     if (saved != null && mounted) await _connectInstead(context, ref, saved);
   }
 
