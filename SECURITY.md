@@ -25,14 +25,17 @@ one of them. Paired phones have a token each, which `revoke` ends.
 
 ## How a phone knows the agent, and the agent a phone
 
-The app up to 1.0.1 cannot pair. It talks to the agent over plain HTTP with
-a shared token, and of this section only the last point holds for it; see
-"Plain HTTP" below. The rest is what the agent does for an app that pairs.
+This is how the app pairs from version 1.1.0 on. The app up to 1.0.1 cannot
+pair. It talks to the agent over plain HTTP with a shared token, and of this
+section only the last point holds for it; see "Plain HTTP" below.
 
 - The agent makes a key and a certificate for itself when it first starts,
   and serves TLS 1.3 with them. No certificate authority is involved. A
-  phone that pairs learns the fingerprint of that key, and is meant to talk
-  to nothing else at that address from then on.
+  phone that pairs learns the fingerprint of that key. From then on it checks
+  the key on every connection before it sends anything. If another one
+  answers at that address, the app sends nothing and asks, showing both
+  fingerprints. Say yes only if you know why it changed, and compare it with
+  `docker-mobile-agent fingerprint` on the machine.
 - Pairing starts on the machine, with `docker-mobile-agent pair`, which
   shows a code. The phone proves that it has the code without sending it,
   and the proof is bound to the certificate the phone sees. Someone who

@@ -24,12 +24,12 @@ before you put it on a network.
 
 ## Which setup for which app
 
+- **The app from 1.1.0 on** pairs with the agent and uses its certificate.
+  That is the default, and what this guide describes first.
 - **The app up to 1.0.1** cannot pair and cannot use the agent's certificate.
   It connects over plain HTTP with one shared token: see
-  [Plain HTTP with a shared token](#plain-http-with-a-shared-token).
-- **Pairing, the pinned certificate and read-only phones** need a version of
-  the app that can pair, which is not released yet. The agent side is ready,
-  and is what the rest of this guide describes first.
+  [Plain HTTP with a shared token](#plain-http-with-a-shared-token). Better,
+  update the app.
 
 ## Install with Docker
 
@@ -158,8 +158,8 @@ secrets too.
 
 ## Plain HTTP with a shared token
 
-This is how the app up to 1.0.1 connects, and how the agent runs behind a
-proxy that does TLS. In this mode the agent encrypts nothing: use it on a
+This is how the app up to 1.0.1 connects (later ones still can), and how the
+agent runs behind a proxy that does TLS. In this mode the agent encrypts nothing: use it on a
 network you trust, through a VPN, or behind such a proxy.
 
 Make a token, give the file to root, and start the agent with it:
@@ -400,6 +400,8 @@ releases differs in these points:
 
 | App | Agent | Result |
 |---|---|---|
+| from 1.1.0 on | with its own certificate (the default) | pairs and connects |
+| from 1.1.0 on | over plain HTTP with a shared token | connects |
 | up to 1.0.1 | over plain HTTP with a shared token | connects |
 | up to 1.0.1 | with its own certificate (the default) | does not connect |
 
