@@ -9,6 +9,7 @@ import '../state/providers.dart';
 import 'container_detail_screen.dart';
 import 'create_container_screen.dart';
 import 'widgets/container_row.dart';
+import 'widgets/container_sheet.dart';
 import 'widgets/error_view.dart';
 import 'widgets/list_search.dart';
 import 'widgets/resource_widgets.dart';
@@ -147,6 +148,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
                         onTap: () => Navigator.of(context).push(MaterialPageRoute(
                             builder: (_) =>
                                 ContainerDetailScreen(containerId: container.id, containerName: container.name))),
+                        onHold: () => showContainerSheet(context, ref, container),
                       ),
                   },
                 ),

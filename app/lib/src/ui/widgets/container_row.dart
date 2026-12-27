@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/models/docker_container.dart';
+import '../../state/container_actions.dart';
 import '../../state/container_view.dart';
 import '../../theme/app_theme.dart';
 import 'resource_widgets.dart';
@@ -67,16 +70,19 @@ class StackHeaderRow extends StatelessWidget {
   }
 }
 
-/// One container in the list.
-class ContainerRow extends StatelessWidget {
+/// One container in the list. Holding it opens what can be done with it.
+class ContainerRow extends ConsumerWidget {
   final DockerContainer container;
   final bool inStack;
   final VoidCallback onTap;
-  const ContainerRow({super.key, required this.container, this.inStack = false, required this.onTap});
+  final VoidCallback onHold;
+  const ContainerRow(
+      {super.key, required this.container, this.inStack = false, required this.onTap, required this.onHold});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = container;
+    final doing = ref.watch(containerActionsProvider.select((all) => all[c.id]?.last));
     final small = Theme.of(context).textTheme.bodySmall;
     final colors = StatusColors.of(context);
     final up = c.state == 'running';
@@ -97,27 +103,33 @@ class ContainerRow extends StatelessWidget {
     final ports = portText(c.ports);
     return Padding(
       padding: EdgeInsets.only(left: inStack ? 16 : 0),
-      child: Card(
-        child: ListTile(
-          isThreeLine: true,
-          leading: LeadingAvatar(
-            icon: up ? Icons.play_arrow_rounded : Icons.stop_rounded,
-            background: color.withValues(alpha: 0.18),
-            foreground: color,
+      child: MergeSemantics(
+        child: Semantics(
+          customSemanticsActions: {const CustomSemanticsAction(label: 'Actions'): onHold},
+          child: Card(
+            child: ListTile(
+              isThreeLine: true,
+              leading: LeadingAvatar(
+                icon: up ? Icons.play_arrow_rounded : Icons.stop_rounded,
+                background: color.withValues(alpha: 0.18),
+                foreground: color,
+              ),
+              title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MonoText(c.image, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                  Wrap(spacing: 12, children: [
+                    Text(c.status, style: small),
+                    if (ports.isNotEmpty) MonoText(ports, style: small),
+                  ]),
+                ],
+              ),
+              trailing: StatusPill(label: doing ?? label, color: doing == null ? color : colors.paused),
+              onTap: onTap,
+              onLongPress: onHold,
+            ),
           ),
-          title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              MonoText(c.image, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
-              Wrap(spacing: 12, children: [
-                Text(c.status, style: small),
-                if (ports.isNotEmpty) MonoText(ports, style: small),
-              ]),
-            ],
-          ),
-          trailing: StatusPill(label: label, color: color),
-          onTap: onTap,
         ),
       ),
     );
