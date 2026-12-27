@@ -5,6 +5,7 @@ import '../state/providers.dart';
 import 'create_container_screen.dart';
 import 'route_is_open.dart';
 import 'widgets/error_view.dart';
+import 'widgets/resource_widgets.dart';
 import 'widgets/write_gate.dart';
 
 class ImageDetailScreen extends ConsumerWidget {
@@ -46,7 +47,7 @@ class ImageDetailScreen extends ConsumerWidget {
         data: (d) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text('${d.architecture}/${d.os}  ·  ${(d.size / (1024 * 1024)).toStringAsFixed(1)} MB'),
+            Text('${d.architecture}/${d.os}  ·  ${formatImageSize(d.size)}'),
             const SizedBox(height: 4),
             Text('Created: ${d.created}'),
             if (d.exposedPorts.isNotEmpty) Text('Exposed: ${d.exposedPorts.join(', ')}'),
@@ -86,7 +87,7 @@ class ImageDetailScreen extends ConsumerWidget {
               data: (layers) => layers.map((l) => ListTile(
                     dense: true,
                     title: Text(l.createdBy, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    trailing: Text('${(l.size / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                    trailing: Text(formatImageSize(l.size)),
                   )),
               orElse: () => [const ListTile(dense: true, title: Text('Loading history…'))],
             ),

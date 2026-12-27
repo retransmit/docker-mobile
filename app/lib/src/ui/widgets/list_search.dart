@@ -108,7 +108,7 @@ class FilterChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final chosen = ref.watch(listQueryProvider(listKey).select((q) => q.filter));
+    final chosen = enabled ? ref.watch(listQueryProvider(listKey).select((q) => q.filter)) : 0;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
