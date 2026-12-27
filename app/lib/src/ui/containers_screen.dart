@@ -73,8 +73,7 @@ class ContainersScreen extends ConsumerWidget {
                     // open rows when the phone goes from light to dark.
                     itemBuilder: (_, i) => Builder(builder: (context) {
                       final c = list[i];
-            // The API puts a slash before every name; `docker ps` leaves it out.
-            final name = c.names.isNotEmpty ? c.names.first.replaceFirst(RegExp('^/'), '') : c.id;
+            final name = c.name;
             final sc = StatusColors.of(context);
             final color = c.state == 'running'
                 ? sc.running
