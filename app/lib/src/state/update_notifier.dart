@@ -1,0 +1,479 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../api/ansi.dart';
+import '../api/api_version.dart';
+import '../api/docker_api_client.dart';
+import '../api/models/docker_container.dart';
+import '../api/models/pull_event.dart';
+import '../update/recreate.dart';
+import '../update/update_steps.dart';
+import 'container_actions.dart';
+import 'providers.dart';
+import 'update_check.dart';
+
+export '../update/update_steps.dart' show UpdateStep;
+
+enum UpdatePhase {
+  /// Asking the registry; nothing is changed.
+  looking,
+
+  /// It cannot be updated here; the reason says why.
+  refused,
+
+  /// The answer is there and waits for the user.
+  ready,
+  downloading,
+
+  /// The steps of the switch, see [UpdateRun.step].
+  working,
+  undoing,
+  done,
+
+  /// The old container is back.
+  undone,
+
+  /// It ended badly; the reason says what is there.
+  failed,
+
+  /// The connection ended for good. The container list shows the rest.
+  interrupted,
+}
+
+class UpdateRun {
+  final String oldId, name, image;
+  final UpdatePhase phase;
+  final UpdateState? check;
+  final UpdateStep? step;
+
+  /// Of the download, 0 to 1; null while it is not known.
+  final double? progress;
+
+  /// How long the new one has been watched.
+  final Duration watched;
+  final String? reason;
+
+  /// The last lines the new one wrote, when it was not kept.
+  final List<String> log;
+
+  /// The image that may be removed now.
+  final String? oldImage;
+  const UpdateRun({
+    required this.oldId,
+    required this.name,
+    this.image = '',
+    required this.phase,
+    this.check,
+    this.step,
+    this.progress,
+    this.watched = Duration.zero,
+    this.reason,
+    this.log = const [],
+    this.oldImage,
+  });
+
+  UpdateRun to(UpdatePhase phase,
+          {String? image,
+          UpdateState? check,
+          UpdateStep? step,
+          double? progress,
+          Duration watched = Duration.zero,
+          String? reason,
+          List<String>? log,
+          String? oldImage}) =>
+      UpdateRun(
+        oldId: oldId,
+        name: name,
+        image: image ?? this.image,
+        phase: phase,
+        check: check ?? this.check,
+        step: step,
+        progress: progress,
+        watched: watched,
+        reason: reason,
+        log: log ?? this.log,
+        oldImage: oldImage,
+      );
+
+  /// From the switch on, the app should stay open.
+  bool get switching => phase == UpdatePhase.working || phase == UpdatePhase.undoing;
+}
+
+/// The download was stopped by the user.
+class _Cancelled implements Exception {}
+
+/// Something that is no answer of Docker and ends the update.
+class _Stop implements Exception {
+  final String reason;
+  _Stop(this.reason);
+}
+
+/// Updates one container at a time. It belongs to the connection, not to the
+/// page that shows it, and goes on after a reconnect by looking at what is
+/// there and taking the next step.
+class UpdateNotifier extends StateNotifier<UpdateRun?> {
+  final DockerApiClient? Function() _client;
+
+  /// Waits until the daemon can be reached; null when the connection ended.
+  final Future<DockerApiClient?> Function() _connected;
+  final bool Function() _manyEndpoints;
+  final Future<void> Function(Duration) _pause;
+
+  /// Wraps the time in which containers are changed, for the container list.
+  final Future<void> Function(String id, Future<void> Function() work) _during;
+  final void Function(String id) _changed;
+
+  UpdateNotifier({
+    required this._client,
+    required this._connected,
+    required this._manyEndpoints,
+    Future<void> Function(Duration)? pause,
+    Future<void> Function(String id, Future<void> Function() work)? during,
+    void Function(String id)? changed,
+  })  : _pause = pause ?? Future<void>.delayed,
+        _during = during ?? ((_, work) => work()),
+        _changed = changed ?? ((_) {}),
+        super(null);
+
+  bool _busy = false;
+  bool _keep = false;
+  bool _back = false;
+  Completer<void>? _cancel;
+
+  /// Containers are being changed or an image is downloaded.
+  bool get busy => _busy;
+
+  void _show(UpdateRun run) {
+    if (mounted) state = run;
+  }
+
+  /// Looks whether there is a newer image for container [id]. Changes nothing.
+  Future<void> look(String id, String name) async {
+    if (_busy) return;
+    final run = UpdateRun(oldId: id, name: name, phase: UpdatePhase.looking);
+    _show(run);
+    bool stale() => _busy || !identical(state, run);
+    try {
+      final client = _client();
+      if (client == null) throw const DockerError(DockerErrorKind.unknown, 'Not connected');
+      final raw = await client.inspectContainerRaw(id);
+      final all = await client.listContainers();
+      if (!mounted || stale()) return;
+      final image = (raw['Config'] as Map)['Image'] as String? ?? '';
+      final why = whyNotUpdatable(raw, all);
+      if (why != null) return _show(run.to(UpdatePhase.refused, image: image, reason: why));
+      final check = await checkImage(client, ref: image, imageId: raw['Image'] as String);
+      if (!mounted || stale()) return;
+      _show(run.to(UpdatePhase.ready, image: image, check: check));
+    } on DockerError catch (e) {
+      if (mounted && !stale()) _show(run.to(UpdatePhase.refused, reason: '$e'));
+    }
+  }
+
+  /// Downloads the image and puts a new container in the place of the old one.
+  Future<void> start() async {
+    final run = state;
+    if (_busy || run == null || run.phase != UpdatePhase.ready) return;
+    final check = run.check;
+    if (check is UpToDate || check is CannotCheck && !check.canPull) return;
+    _busy = true;
+    try {
+      if (!(check is UpdateAvailable && check.downloaded)) await _download(run);
+      await _during(run.oldId, () => _switch(run, begun: false, undo: false));
+    } on _Cancelled {
+      _show(run);
+    } on _Stop catch (e) {
+      _show(run.to(UpdatePhase.failed, reason: e.reason));
+    } finally {
+      _busy = false;
+      if (mounted) _changed(run.oldId);
+    }
+  }
+
+  /// Goes on with an update that was cut off, or takes it back.
+  Future<void> resume({required String oldId, required String name, required bool undo}) async {
+    if (_busy) return;
+    _busy = true;
+    final run = UpdateRun(oldId: oldId, name: name, phase: undo ? UpdatePhase.undoing : UpdatePhase.working);
+    _show(run);
+    try {
+      await _during(oldId, () => _switch(run, begun: true, undo: undo));
+    } finally {
+      _busy = false;
+      if (mounted) _changed(run.oldId);
+    }
+  }
+
+  void cancelDownload() {
+    if (_cancel?.isCompleted == false) _cancel!.complete();
+  }
+
+  /// Ends the watching: the new container is kept as it is.
+  void keepNow() => _keep = true;
+
+  /// Ends the watching: the old container comes back.
+  void goBack() => _back = true;
+
+  Future<void> _download(UpdateRun run) async {
+    final client = _client();
+    if (client == null) throw _Stop('Not connected');
+    final cancel = _cancel = Completer<void>();
+    _show(run.to(UpdatePhase.downloading));
+    final ref = withTag(run.image);
+    final colon = ref.lastIndexOf(':');
+    final layers = <String, (int, int)>{};
+    String? error;
+    final done = Completer<void>();
+    final sub = client.pullImage(ref.substring(0, colon), tag: ref.substring(colon + 1)).listen(
+      (PullEvent e) {
+        error = e.error ?? error;
+        if (e.id != null && e.total != null && e.total! > 0) layers[e.id!] = (e.current ?? 0, e.total!);
+        if (layers.isEmpty || cancel.isCompleted) return;
+        final (now, all) = layers.values.reduce((a, b) => (a.$1 + b.$1, a.$2 + b.$2));
+        _show(run.to(UpdatePhase.downloading, progress: (now / all).clamp(0, 1).toDouble()));
+      },
+      onError: (Object e) {
+        error = '$e';
+        if (!done.isCompleted) done.complete();
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+    );
+    await Future.any([done.future, cancel.future]);
+    unawaited(sub.cancel());
+    if (cancel.isCompleted) throw _Cancelled();
+    if (error != null) throw _Stop('The download failed: $error\n\nNothing was changed.');
+    try {
+      final now = await client.inspectImageRaw(ref);
+      final container = await client.inspectContainerRaw(run.oldId);
+      if (now['Id'] == container['Image']) {
+        throw _Stop('The download brought the same image the container runs already.\n\nNothing was changed.');
+      }
+    } on DockerError catch (e) {
+      throw _Stop('$e\n\nNothing was changed.');
+    }
+  }
+
+  /// No answer of Docker: the connection, or the way to it, is gone. The
+  /// agent and proxies say 502 to 504 when Docker itself does not answer.
+  static bool _isLost(DockerError e) => e.statusCode == null || const {502, 503, 504}.contains(e.statusCode);
+
+  /// Looks, takes the next step, and looks again, until it is done. [begun]:
+  /// the new container has to be there already.
+  Future<void> _switch(UpdateRun run, {required bool begun, required bool undo}) async {
+    _keep = _back = false;
+    var undoing = undo;
+    var created = begun;
+    var started = false;
+    String? reason;
+    String? compared; // the id of the new one that was
+    String? oldImage;
+    var log = const <String>[];
+    var lost = 0;
+    UpdateSituation? s;
+    while (mounted) {
+      final client = await _connected();
+      if (!mounted) return;
+      if (client == null || lost > 20) return _show(run.to(UpdatePhase.interrupted));
+      try {
+        final old = await _raw(client, run.oldId);
+        final fresh = await _freshFor(client, run.oldId);
+        oldImage = old?['Image'] as String? ?? oldImage;
+        final labels = (fresh?['Config'] as Map?)?['Labels'] as Map?;
+        s = UpdateSituation(
+          old: old == null ? null : ContainerFacts.of(old),
+          fresh: fresh == null ? null : ContainerFacts.of(fresh),
+          oldId: run.oldId,
+          wantedName: labels?[kNameLabel] as String? ?? run.name,
+          oldRan: labels == null ? s?.oldRan ?? ContainerFacts.of(old ?? const {'Id': ''}).up : labels[kWasRunningLabel] == 'true',
+        );
+        lost = 0;
+        if (created || undoing) {
+          final conflict = conflictOf(s, undoing: undoing);
+          if (conflict != null) return _show(run.to(UpdatePhase.failed, reason: _withFacts(conflict, s)));
+        }
+
+        if (undoing) {
+          final step = nextUndo(s);
+          _show(run.to(UpdatePhase.undoing, reason: reason, log: log));
+          switch (step) {
+            case UndoStep.stopNew:
+              await client.stopContainer(s.fresh!.id);
+            case UndoStep.removeNew:
+              await client.removeContainer(s.fresh!.id, removeVolumes: false);
+            case UndoStep.renameNew:
+              await client.renameContainer(s.fresh!.id, temporaryName(s.wantedName, run.oldId));
+            case UndoStep.renameOld:
+              await client.renameContainer(run.oldId, s.wantedName);
+            case UndoStep.startOld:
+              await client.startContainer(run.oldId);
+            case UndoStep.done:
+              return _show(run.to(UpdatePhase.undone, reason: reason, log: log));
+          }
+          continue;
+        }
+
+        // Needed before the switch only, when the old one is as it was.
+        NewContainer? wanted;
+        Map<String, dynamic>? image;
+        Future<NewContainer> request() async {
+          image ??= await client.inspectImageRaw(old!['Image'] as String);
+          return wanted ??= newContainerFor(old!, image!, manyEndpoints: _manyEndpoints());
+        }
+
+        final untouched = s.old?.name == s.wantedName && (s.old!.up || !s.oldRan);
+        final missing = fresh != null && untouched
+            ? (await request()).connect.keys.where((n) => !s!.fresh!.networks.contains(n)).toList()
+            : const <String>[];
+        final step = nextStep(s, connected: missing.isEmpty, compared: compared == s.fresh?.id, started: started, kept: _keep);
+        if (step != UpdateStep.watch) _show(run.to(UpdatePhase.working, step: step));
+        switch (step) {
+          case UpdateStep.create:
+            final body = (await request()).body;
+            created = true;
+            await client.createContainerRaw(body, name: temporaryName(s.wantedName, run.oldId));
+          case UpdateStep.connect:
+            for (final network in missing) {
+              await client.connectNetwork(network, s.fresh!.id, wanted!.connect[network]!);
+            }
+          case UpdateStep.compare:
+            final sent = (await request()).body;
+            final newImage = await client.inspectImageRaw(fresh!['Image'] as String);
+            final found = differences(before: old!, after: fresh, sent: sent, newImage: newImage);
+            if (found.isNotEmpty) {
+              throw _Stop('The new container would not have the same settings:\n${found.join('\n')}');
+            }
+            compared = s.fresh!.id;
+          case UpdateStep.stopOld:
+            await client.stopContainer(run.oldId);
+          case UpdateStep.renameOld:
+            await client.renameContainer(run.oldId, retiredName(s.wantedName, run.oldId));
+          case UpdateStep.renameNew:
+            await client.renameContainer(s.fresh!.id, s.wantedName);
+          case UpdateStep.startNew:
+            await client.startContainer(s.fresh!.id);
+            started = true;
+          case UpdateStep.watch:
+            final failed = await _watch(client, run, s.fresh!.id);
+            if (failed == null) {
+              _keep = true;
+            } else {
+              throw _Stop(failed);
+            }
+          case UpdateStep.removeOld:
+            await client.removeContainer(run.oldId, removeVolumes: false);
+          case UpdateStep.done:
+            return _show(run.to(UpdatePhase.done, oldImage: oldImage));
+        }
+      } on DockerError catch (e) {
+        if (_isLost(e)) {
+          lost++;
+          await _pause(const Duration(seconds: 1));
+          continue;
+        }
+        if (undoing) return _show(run.to(UpdatePhase.failed, reason: _withFacts('Going back failed: $e', s), log: log));
+        reason = '$e';
+        log = await _lastLines(client, s?.fresh);
+        undoing = true;
+      } on _Stop catch (e) {
+        reason = e.reason;
+        log = await _lastLines(client, s?.fresh);
+        undoing = true;
+      }
+    }
+  }
+
+  static String _withFacts(String text, UpdateSituation? s) => [
+        text,
+        '',
+        if (s?.old case final old?) '${old.name}: ${old.status} (the old one)',
+        if (s?.fresh case final fresh?) '${fresh.name}: ${fresh.status} (the new one)',
+      ].join('\n').trimRight();
+
+  static Future<Map<String, dynamic>?> _raw(DockerApiClient client, String id) async {
+    try {
+      return await client.inspectContainerRaw(id);
+    } on DockerError catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _freshFor(DockerApiClient client, String oldId) async {
+    final found = (await client.listContainers()).where((c) => c.labels[kReplacesLabel] == oldId).firstOrNull;
+    return found == null ? null : _raw(client, found.id);
+  }
+
+  /// Null when the new container [id] can be kept, else why not.
+  Future<String?> _watch(DockerApiClient client, UpdateRun run, String id) async {
+    var time = Duration.zero;
+    while (mounted) {
+      _show(run.to(UpdatePhase.working, step: UpdateStep.watch, watched: time));
+      if (_back) return 'You went back to the old container.';
+      if (_keep) return null;
+      final raw = await _raw(client, id);
+      if (raw == null) return 'The new container is gone.';
+      switch (verdictOf(ContainerFacts.of(raw), time)) {
+        case Passed():
+          return null;
+        case Failed(:final reason):
+          return reason;
+        case null:
+          await _pause(const Duration(seconds: 1));
+          time += const Duration(seconds: 1);
+      }
+    }
+    return null;
+  }
+
+  /// What the new container wrote last. Nice to have: a failure is ignored.
+  static Future<List<String>> _lastLines(DockerApiClient client, ContainerFacts? fresh) async {
+    if (fresh == null || fresh.status == 'created') return const [];
+    try {
+      final raw = await client.inspectContainer(fresh.id);
+      final chunks = await client
+          .streamContainerLogs(fresh.id, tty: raw.tty, follow: false, tail: 20)
+          .toList()
+          .timeout(const Duration(seconds: 10));
+      final text = utf8.decode([for (final c in chunks) ...c.bytes], allowMalformed: true).trimRight();
+      final parser = AnsiParser();
+      return [for (final line in text.split('\n')) if (text.isNotEmpty) parser.line(line).text];
+    } catch (_) {
+      return const [];
+    }
+  }
+}
+
+/// The update of this connection, if there is one. It outlives its page and
+/// a reconnect, and ends with the connection.
+final updateProvider = StateNotifierProvider<UpdateNotifier, UpdateRun?>((ref) {
+  final scope = ref.watch(connectionScopeProvider);
+  final container = ref.container;
+  Future<DockerApiClient?> connected() async {
+    while (container.read(connectionScopeProvider) == scope && scope != null) {
+      final client = container.read(sessionProvider.notifier).client ?? container.read(dockerClientProvider);
+      if (container.read(sessionProvider).streamsUsable && client != null) return client;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return null;
+  }
+
+  return UpdateNotifier(
+    client: () => currentClient(ref),
+    connected: connected,
+    manyEndpoints: () => compareApiVersions(container.read(sessionProvider).apiVersion ?? '0', '1.44') >= 0,
+    during: (id, work) => container.read(containerActionsProvider.notifier).run(id, 'Updating...', work),
+    changed: (id) {
+      container.read(updateMarksProvider.notifier).forget(id);
+      container.invalidate(containersProvider);
+      container.invalidate(imagesProvider);
+    },
+  );
+});
+
+/// Whether [c] is one of the two containers of the update that runs now.
+bool belongsToUpdate(UpdateRun? run, DockerContainer c) =>
+    run != null && (c.id == run.oldId || c.labels[kReplacesLabel] == run.oldId);

@@ -7,8 +7,11 @@ import '../api/models/docker_container.dart';
 import '../state/container_view.dart';
 import '../state/providers.dart';
 import '../state/update_check.dart';
+import '../state/update_notifier.dart';
+import '../update/unfinished.dart';
 import 'container_detail_screen.dart';
 import 'create_container_screen.dart';
+import 'update_screen.dart';
 import 'widgets/container_row.dart';
 import 'widgets/container_sheet.dart';
 import 'widgets/error_view.dart';
@@ -140,6 +143,13 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
         filter: filters.elementAtOrNull(query.filter) ?? ContainerFilter.all,
         folded: ref.watch(foldedStacksProvider),
         updates: marks.updates);
+    final update = ref.watch(updateProvider);
+    final running = update != null && (update.switching || update.phase == UpdatePhase.downloading);
+    final unfinished = [
+      for (final u in unfinishedUpdates(list))
+        if (!running || u.oldId != update.oldId) u,
+    ];
+    final readOnly = ref.watch(readOnlyProvider);
     return Column(children: [
       FilterChips(
         listKey: _listKey,
@@ -174,6 +184,14 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
             Expanded(child: Text('Could not refresh the list')),
           ]),
         ),
+      // Always there, whatever is searched for: a container can be down.
+      if (running) RunningUpdateRow(name: update.name, onShow: () => _showUpdate(update.oldId, update.name)),
+      for (final u in unfinished)
+        UnfinishedUpdateRow(
+          update: u,
+          onFinish: readOnly || running ? null : () => _resume(u, undo: false),
+          onUndo: readOnly || running ? null : () => _resume(u, undo: true),
+        ),
       Expanded(
         child: RefreshIndicator(
           onRefresh: _reload,
@@ -207,6 +225,14 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
         ),
       ),
     ]);
+  }
+
+  void _showUpdate(String id, String name) => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => UpdateScreen(containerId: id, containerName: name, attach: true)));
+
+  void _resume(UnfinishedUpdate u, {required bool undo}) {
+    ref.read(updateProvider.notifier).resume(oldId: u.oldId, name: u.name, undo: undo);
+    _showUpdate(u.oldId, u.name);
   }
 
   /// While a search or a chip is on, everything is unfolded and stays so.

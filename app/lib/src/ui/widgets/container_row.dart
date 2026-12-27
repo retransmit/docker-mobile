@@ -6,6 +6,7 @@ import '../../api/models/docker_container.dart';
 import '../../state/container_actions.dart';
 import '../../state/container_view.dart';
 import '../../state/update_check.dart';
+import '../../update/unfinished.dart';
 import '../../theme/app_theme.dart';
 import 'resource_widgets.dart';
 
@@ -77,6 +78,64 @@ class StackHeaderRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// An update that was cut off, with the ways on. Without [onFinish] and
+/// [onUndo] there is nothing this phone may do about it.
+class UnfinishedUpdateRow extends StatelessWidget {
+  final UnfinishedUpdate update;
+  final VoidCallback? onFinish;
+  final VoidCallback? onUndo;
+  const UnfinishedUpdateRow({super.key, required this.update, this.onFinish, this.onUndo});
+
+  @override
+  Widget build(BuildContext context) => _UpdateCard(
+        text: 'Update of ${update.name} not finished',
+        actions: [
+          // The likely one first.
+          for (final (label, action) in update.forward
+              ? [('Finish', onFinish), ('Undo', onUndo)]
+              : [('Undo', onUndo), ('Finish', onFinish)])
+            if (action != null) (label, action),
+        ],
+      );
+}
+
+/// The update that runs now, with the way back to its page.
+class RunningUpdateRow extends StatelessWidget {
+  final String name;
+  final VoidCallback onShow;
+  const RunningUpdateRow({super.key, required this.name, required this.onShow});
+
+  @override
+  Widget build(BuildContext context) => _UpdateCard(text: 'Update of $name is running', actions: [('Show', onShow)]);
+}
+
+class _UpdateCard extends StatelessWidget {
+  final String text;
+  final List<(String, VoidCallback)> actions;
+  const _UpdateCard({required this.text, required this.actions});
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.upgrade, color: StatusColors.of(context).paused),
+              const SizedBox(width: 12),
+              Expanded(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+            if (actions.isNotEmpty)
+              Wrap(spacing: 8, children: [
+                for (final (i, (label, action)) in actions.indexed)
+                  i == 0
+                      ? FilledButton.tonal(onPressed: action, child: Text(label))
+                      : TextButton(onPressed: action, child: Text(label)),
+              ]),
+          ]),
+        ),
+      );
 }
 
 /// One container in the list. Holding it opens what can be done with it.

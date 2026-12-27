@@ -9,6 +9,7 @@ import '../../state/providers.dart';
 import '../container_detail_screen.dart';
 import '../exec_screen.dart';
 import '../logs_screen.dart';
+import '../update_screen.dart';
 import 'write_gate.dart';
 
 /// Runs [action] on container [id], called [name], and reports how it went at the bottom of
@@ -66,6 +67,7 @@ enum _Choice {
   unpause('Unpause', Icons.play_arrow_rounded, changes: true),
   logs('Logs', Icons.article),
   terminal('Terminal', Icons.terminal, changes: true),
+  update('Update', Icons.upgrade, changes: true),
   details('Details', Icons.info_outline);
 
   final String label;
@@ -90,6 +92,7 @@ Future<void> showContainerSheet(BuildContext context, WidgetRef ref, DockerConta
       },
     _Choice.logs,
     if (c.state == 'running') _Choice.terminal,
+    if (doing == null) _Choice.update,
     _Choice.details,
   ];
   final choice = await showModalBottomSheet<_Choice>(
@@ -147,6 +150,8 @@ Future<void> showContainerSheet(BuildContext context, WidgetRef ref, DockerConta
       open(LogsScreen(containerId: c.id, containerName: c.name));
     case _Choice.terminal:
       open(ExecScreen(containerId: c.id, containerName: c.name));
+    case _Choice.update:
+      open(UpdateScreen(containerId: c.id, containerName: c.name));
     case _Choice.details:
       open(ContainerDetailScreen(containerId: c.id, containerName: c.name));
   }

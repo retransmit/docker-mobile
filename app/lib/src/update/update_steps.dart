@@ -1,0 +1,141 @@
+/// Where the update of a container stands and what comes next, only from
+/// what Docker says right now. Going on after a lost connection is the same
+/// as going on: look, and take the next step.
+library;
+
+import 'recreate.dart';
+
+/// What matters about one of the two containers.
+class ContainerFacts {
+  final String id, name;
+
+  /// Docker's word: created, running, restarting, paused, exited, dead.
+  final String status;
+  final int exitCode;
+  final int restarts;
+
+  /// Null without a health check.
+  final String? health;
+  final Set<String> networks;
+  const ContainerFacts({
+    required this.id,
+    required this.name,
+    required this.status,
+    this.exitCode = 0,
+    this.restarts = 0,
+    this.health,
+    this.networks = const {},
+  });
+
+  factory ContainerFacts.of(Map<String, dynamic> raw) {
+    final state = raw['State'] as Map? ?? const {};
+    return ContainerFacts(
+      id: raw['Id'] as String,
+      name: nameOf(raw),
+      status: state['Status'] as String? ?? '',
+      exitCode: state['ExitCode'] as int? ?? 0,
+      restarts: raw['RestartCount'] as int? ?? 0,
+      health: switch ((state['Health'] as Map?)?['Status']) { final String h when h != 'none' && h != '' => h, _ => null },
+      networks: {...((raw['NetworkSettings'] as Map?)?['Networks'] as Map? ?? const {}).keys.cast<String>()},
+    );
+  }
+
+  bool get up => const {'running', 'restarting', 'paused'}.contains(status);
+}
+
+/// The new one is called this until it takes the name.
+String temporaryName(String name, String oldId) => '$name-new-${shortId(oldId)}';
+
+/// The old one is called this until it is removed.
+String retiredName(String name, String oldId) => '$name-old-${shortId(oldId)}';
+
+class UpdateSituation {
+  final ContainerFacts? old, fresh;
+  final String wantedName, oldId;
+
+  /// Whether the old one ran when the update began.
+  final bool oldRan;
+  const UpdateSituation(
+      {required this.old, required this.fresh, required this.wantedName, required this.oldId, required this.oldRan});
+}
+
+enum UpdateStep { create, connect, compare, stopOld, renameOld, renameNew, startNew, watch, removeOld, done }
+
+/// The new one goes last: its labels are what tells another phone, or this
+/// app after a crash, that there is something left to do.
+enum UndoStep { stopNew, renameNew, renameOld, startOld, removeNew, done }
+
+/// [connected]: the new one is attached to all the networks it needs.
+/// [compared]: it was found to have the settings of the old one.
+/// [started]: it was started since the update began or went on.
+/// [kept]: it was watched long enough, or the user wants to keep it.
+UpdateStep nextStep(UpdateSituation s, {required bool connected, required bool compared, required bool started, required bool kept}) {
+  final old = s.old, fresh = s.fresh;
+  if (fresh == null) return UpdateStep.create;
+  if (old != null) {
+    final untouched = old.name == s.wantedName && (old.up || !s.oldRan);
+    if (untouched) {
+      if (!connected) return UpdateStep.connect;
+      if (!compared) return UpdateStep.compare;
+    }
+    // Also when it runs again because Docker itself was restarted.
+    if (old.up) return UpdateStep.stopOld;
+    if (old.name == s.wantedName) return UpdateStep.renameOld;
+  }
+  if (fresh.name != s.wantedName) return UpdateStep.renameNew;
+  if (s.oldRan) {
+    if (!fresh.up && !started) return UpdateStep.startNew;
+    if (old != null && !kept) return UpdateStep.watch;
+  }
+  return old == null ? UpdateStep.done : UpdateStep.removeOld;
+}
+
+UndoStep nextUndo(UpdateSituation s) {
+  final fresh = s.fresh;
+  if (fresh != null && fresh.up) return UndoStep.stopNew;
+  if (s.old!.name != s.wantedName) {
+    return fresh != null && fresh.name == s.wantedName ? UndoStep.renameNew : UndoStep.renameOld;
+  }
+  if (s.oldRan && !s.old!.up) return UndoStep.startOld;
+  return fresh == null ? UndoStep.done : UndoStep.removeNew;
+}
+
+/// Why neither may go on: the containers are not as an update leaves them,
+/// so somebody else had a hand in it. Null when all is well.
+String? conflictOf(UpdateSituation s, {required bool undoing}) {
+  final old = s.old, fresh = s.fresh;
+  if (old == null && undoing) return 'The old container is gone, there is nothing to go back to.';
+  if (old == null && fresh == null) return 'Neither the old nor the new container is there any more.';
+  if (old != null && old.name != s.wantedName && old.name != retiredName(s.wantedName, s.oldId)) {
+    return 'Somebody renamed the old container, to ${old.name}.';
+  }
+  if (fresh != null && fresh.name != s.wantedName && fresh.name != temporaryName(s.wantedName, s.oldId)) {
+    return 'Somebody renamed the new container, to ${fresh.name}.';
+  }
+  if (undoing) return null;
+  if (fresh == null && (old!.name != s.wantedName || s.oldRan && !old.up)) return 'The new container is gone.';
+  if (!s.oldRan && old != null && old.up) return 'Somebody started the old container meanwhile.';
+  return null;
+}
+
+sealed class Verdict {}
+
+class Passed extends Verdict {}
+
+class Failed extends Verdict {
+  final String reason;
+  Failed(this.reason);
+}
+
+/// Whether the new container [c], watched for [time], does what it should.
+/// Null: not known yet.
+Verdict? verdictOf(ContainerFacts c, Duration time) {
+  if (c.restarts > 0 || c.status == 'restarting') return Failed('It ends and is restarted again and again (code ${c.exitCode}).');
+  if (c.status != 'running') return Failed('It ended with code ${c.exitCode}.');
+  return switch (c.health) {
+    'healthy' => Passed(),
+    'unhealthy' => Failed('Its health check says unhealthy.'),
+    null => time >= const Duration(seconds: 10) ? Passed() : null,
+    _ => time >= const Duration(minutes: 2) ? Failed('It was not healthy after two minutes.') : null,
+  };
+}

@@ -14,6 +14,7 @@ import 'widgets/write_gate.dart';
 import 'logs_screen.dart';
 import 'route_is_open.dart';
 import 'exec_screen.dart';
+import 'update_screen.dart';
 import 'container_stats_screen.dart';
 
 /// Runs [action] and reports how it went. [doing] is shown until it is done;
@@ -202,6 +203,11 @@ class _Body extends ConsumerWidget {
                         },
                   child: const Text('Kill'),
                 ),
+              OutlinedButton(
+                onPressed: idle(() => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => UpdateScreen(containerId: containerId, containerName: containerName)))),
+                child: const Text('Update'),
+              ),
               OutlinedButton(
                 onPressed: idle(() async {
                   final name = await _renameDialog(context, containerName);

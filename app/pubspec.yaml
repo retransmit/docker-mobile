@@ -52,6 +52,7 @@ dependencies:
   app_links: ^7.2.2
   super_sliver_list: ^0.4.1
   collection: ^1.19.1
+  wakelock_plus: ^1.8.2
 
 dev_dependencies:
   flutter_test:
