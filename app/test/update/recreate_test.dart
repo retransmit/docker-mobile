@@ -57,6 +57,14 @@ void main() {
       expect([for (final m in (h['Mounts'] as List).cast<Map>()) (m['Target'], m['Source'])],
           [('/anon', names['/anon']), ('/anon-long', names['/anon-long'])]);
     });
+    test('a slash at the end of a path is the same path', () {
+      final c = web();
+      (c['HostConfig'] as Map)['Binds'] = ['shop_named:/named/:rw'];
+      final image = copyOf(v1);
+      (image['Config'] as Map)['Volumes'] = {'/data/': <String, Object?>{}};
+      final h = made(c, image: image).body['HostConfig'] as Map;
+      expect((h['Binds'] as List).where((b) => (b as String).contains('/named')), hasLength(1));
+    });
     test('one that is read-only stays so', () {
       final c = web();
       (c['Mounts'] as List).cast<Map>().firstWhere((m) => m['Destination'] == '/data')['RW'] = false;
@@ -68,15 +76,15 @@ void main() {
     test('all of them, with the fixed address and the aliases, without what Docker made up', () {
       final e = endpoints(made(web()));
       expect(e.keys, unorderedEquals(['shop_back', 'shop_front']));
-      expect(e['shop_front'], {'IPAMConfig': {'IPv4Address': '10.99.1.9'}, 'Aliases': ['web', 'shopfront']});
-      expect(e['shop_back'], {'Aliases': ['web']});
+      expect(e['shop_front'], {'IPAMConfig': {'IPv4Address': '10.99.1.9'}, 'Aliases': ['web', 'shopfront'], 'MacAddress': isNotNull});
+      expect(e['shop_back'], {'Aliases': ['web'], 'MacAddress': isNotNull});
       expect(made(web()).connect, isEmpty);
     });
     test('an old Docker gets one, the others follow', () {
       final n = made(web(), many: false);
       expect(endpoints(n).keys, ['shop_back']);
       expect(n.connect.keys, ['shop_front']);
-      expect(n.connect['shop_front'], {'IPAMConfig': {'IPv4Address': '10.99.1.9'}, 'Aliases': ['web', 'shopfront']});
+      expect(n.connect['shop_front'], containsPair('IPAMConfig', {'IPv4Address': '10.99.1.9'}));
     });
     test('the short id is no alias', () {
       final c = web();
@@ -102,10 +110,15 @@ void main() {
       }
       expect(host(containerFixture('shop-side-1'))['NetworkMode'], startsWith('container:'));
     });
-    test('a MAC address that only a person can have chosen stays', () {
+    test('a MAC address stays, unless it was made from the address the container happened to get', () {
       final c = web();
       ((c['NetworkSettings'] as Map)['Networks'] as Map)['shop_back']['MacAddress'] = '00:11:22:33:44:55';
       expect((endpoints(made(c))['shop_back'] as Map)['MacAddress'], '00:11:22:33:44:55');
+      final back = ((c['NetworkSettings'] as Map)['Networks'] as Map)['shop_back'] as Map;
+      back['MacAddress'] = '02:42:c0:a8:01:07'; // what people write in Compose files
+      expect((endpoints(made(c))['shop_back'] as Map)['MacAddress'], '02:42:c0:a8:01:07');
+      back['IPAddress'] = '192.168.1.7';
+      expect((endpoints(made(c))['shop_back'] as Map).keys, isNot(contains('MacAddress')));
     });
     test('links are given in the form Docker takes them', () {
       expect(host(containerFixture('plain'))['Links'], ['dbx:db']);
@@ -172,6 +185,12 @@ void main() {
     test('one whose network another uses, which is named', () {
       expect(why((_) {}, of: 'web'), allOf(contains('shop-side-1'), contains('network')));
     });
+    test('one that is paused', () {
+      expect(why((c) => (c['State'] as Map)['Paused'] = true), contains('paused'));
+    });
+    test('one that another links to, which is named', () {
+      expect(why((c) => c['Id'] = all.firstWhere((x) => x.name == 'dbx').id), allOf(contains('plain'), contains('link')));
+    });
     test('a Swarm task', () {
       expect(why((c) => ((c['Config'] as Map)['Labels'] as Map)['com.docker.swarm.task.id'] = 'x'), contains('Swarm'));
     });
@@ -223,6 +242,13 @@ void main() {
           [contains('shop_front')]);
       expect(diff(after((c) => ((c['Config'] as Map)['Env'] as List).remove('USER_SET=1'))), [contains('USER_SET')]);
       expect(diff(after((c) => ((c['Config'] as Map)['Labels'] as Map).remove('mine'))), [contains('mine')]);
+    });
+    test('what the update itself changed on the old one is none', () {
+      final before = web();
+      ((before['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'no';
+      (before['State'] as Map)['Running'] = false;
+      final now = after((c) => ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'always');
+      expect(differences(before: before, after: now, sent: body(before), newImage: v2), isEmpty);
     });
     test('a value is never shown, it can be a password', () {
       final d = diff(after((c) => ((c['Config'] as Map)['Env'] as List)

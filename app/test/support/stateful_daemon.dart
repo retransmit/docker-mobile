@@ -33,9 +33,32 @@ class StatefulDaemon extends FakeTransport {
   /// What the registry has; a pull moves the tag to it.
   late String inRegistry = v2;
   String? pullError;
+  String networkDriver = 'bridge';
 
   /// Answers by the start of "METHOD /path", to refuse something.
   final refuse = <String, (int, String)>{};
+
+  /// "METHOD /path" that a gateway gives up on, how often: Docker does it all the same.
+  final givesUp = <String, int>{};
+
+  /// How many looks a removal takes; until then the container is "removing".
+  int removalTakes = 0;
+  final _removing = <String, int>{};
+
+  /// What the machine does when it starts again.
+  void reboot() {
+    for (final c in containers.values) {
+      if (!runs(c)) {
+        if (((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] == 'always') _set(c, 'running');
+        continue;
+      }
+      final policy = ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'];
+      if (policy != 'always' && policy != 'unless-stopped') _set(c, 'exited', exit: 255);
+    }
+  }
+
+  void setPolicy(String id, String policy) => ((containers[id]!['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = policy;
+  String policyOf(Map<String, dynamic> c) => ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] as String;
 
   /// The number of the request at which the connection goes, from 1.
   int? cutAt;
@@ -92,7 +115,18 @@ class StatefulDaemon extends FakeTransport {
         calls.add(RecordedCall('GET', path, query: query));
         final refused = _refused('GET $path');
         if (refused != null) return refused;
-        if (path == '/containers/json') return _json([for (final c in containers.values) _listed(c)]);
+        if (path == '/networks') {
+          return _json([for (final n in ['shop_back', 'shop_front']) {'Id': n, 'Name': n, 'Driver': networkDriver, 'Scope': 'local'}]);
+        }
+        if (path == '/containers/json') {
+          for (final id in [..._removing.keys]) {
+            if ((_removing[id] = _removing[id]! - 1) <= 0) {
+              _removing.remove(id);
+              containers.remove(id);
+            }
+          }
+          return _json([for (final c in containers.values) _listed(c)]);
+        }
         if (RegExp(r'^/containers/(\w+)/json$').firstMatch(path) case final m?) {
           final c = containers[m[1]];
           return c == null ? _error(404, 'No such container: ${m[1]}') : _json(c);
@@ -135,6 +169,9 @@ class StatefulDaemon extends FakeTransport {
         final c = containers[m[1]];
         if (c == null) return _error(404, 'No such container');
         switch (m[2]) {
+          case 'update':
+            setPolicy(m[1]!, ((body! as Map)['RestartPolicy'] as Map)['Name'] as String);
+            return _json({'Warnings': null});
           case 'stop':
             if (!runs(c)) return http.Response('', 304);
             _set(c, 'exited', exit: 137);
@@ -164,8 +201,17 @@ class StatefulDaemon extends FakeTransport {
                 _set(c, 'restarting', exit: 3);
             }
         }
+        final call = 'POST $path';
+        if ((givesUp[call] ?? 0) > 0) {
+          givesUp[call] = givesUp[call]! - 1;
+          if (givesUpUndone) _set(c, 'created');
+          return _error(504, 'Gateway Timeout');
+        }
         return http.Response('', 204);
       });
+
+  /// What a gateway gave up on was not done either.
+  bool givesUpUndone = false;
 
   http.Response _create(String name, Map<String, dynamic> body) {
     if (named(name) != null) return _error(409, 'Conflict. The container name "/$name" is already in use');
@@ -222,6 +268,12 @@ class StatefulDaemon extends FakeTransport {
         final id = path.split('/').last;
         if (path.startsWith('/images/')) return images.remove(id) == null ? _error(404, 'No such image') : _json([]);
         if (runs(containers[id])) return _error(409, 'cannot remove a running container');
+        if (_removing.containsKey(id)) return _error(409, 'removal of container $id is already in progress');
+        if (removalTakes > 0) {
+          _removing[id] = removalTakes;
+          _set(containers[id]!, 'removing');
+          return _error(504, 'Gateway Timeout');
+        }
         return containers.remove(id) == null ? _error(404, 'No such container') : http.Response('', 204);
       });
 

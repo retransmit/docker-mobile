@@ -144,7 +144,6 @@ void main() {
     (Behaviour.crashes, 'code 3'),
     (Behaviour.restarts, 'again and again'),
     (Behaviour.sick, 'unhealthy'),
-    (Behaviour.startsForEver, 'two minutes'),
   ]) {
     test('a new one that ${how.name}: the old one runs again, with the reason and the last lines', () async {
       use(StatefulDaemon(next: how));
@@ -287,5 +286,179 @@ void main() {
         ..['Config'] = (copyOf(web)['Config'] as Map<String, dynamic>..['Labels'] = <String, dynamic>{});
       expect(await resumed(d), contains('gone'));
     });
+  });
+
+  group('once the new one is found good, nothing takes it back', () {
+    void expectDone() {
+      expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+      expect(d.named('web')!['Image'], d.v2);
+      expect(StatefulDaemon.runs(d.named('web')), isTrue);
+    }
+
+    test('a removal that takes long and goes on behind a gateway that gave up', () async {
+      use(StatefulDaemon()..removalTakes = 6);
+      await update();
+      expectDone();
+      expect(d.containers, hasLength(1));
+      expect(n.state!.reason, isNull);
+    });
+    test('a removal that Docker refuses is told, with the name that is left', () async {
+      use(StatefulDaemon());
+      d.refuse['DELETE /containers/${d.oldId}'] = (500, 'device or resource busy');
+      await update();
+      expectDone();
+      expect(n.state!.reason, allOf(contains('web-old-'), contains('busy')));
+    });
+    test('one that never ends being removed', () async {
+      use(StatefulDaemon()..removalTakes = 1000);
+      await update();
+      expectDone();
+      expect(d.calls.length, lessThan(400));
+    });
+  });
+
+  group('an old one that does not stay up after going back', () {
+    test('is started once, and the page says how it ended', () async {
+      use(StatefulDaemon(next: Behaviour.crashes));
+      d.behaviour['v1'] = Behaviour.crashes;
+      await update();
+      expect(n.state!.phase, UpdatePhase.undone);
+      expect(d.posts.where((c) => c.path == '/containers/${d.oldId}/start'), hasLength(1));
+      expect(n.state!.oldTrouble, contains('code 3'));
+      expect(d.containers.keys, [d.oldId]);
+      expect(d.named('web'), isNotNull);
+    });
+    test('is not called back when it restarts again and again', () async {
+      use(StatefulDaemon(next: Behaviour.crashes));
+      d.behaviour['v1'] = Behaviour.restarts;
+      await update();
+      expect(n.state!.phase, UpdatePhase.undone);
+      expect(n.state!.oldTrouble, contains('again and again'));
+    });
+    test('and nothing is said of one that runs', () async {
+      use(StatefulDaemon(next: Behaviour.crashes));
+      await update();
+      expect(n.state!.oldTrouble, isNull);
+    });
+  });
+
+  test('a step that is never answered ends, and says what is there', () async {
+    use(StatefulDaemon()..givesUpUndone = true);
+    d.onCreated = (c) => d.givesUp['POST /containers/${c['Id']}/start'] = 1000;
+    await update();
+    expect(n.state!.phase, UpdatePhase.failed);
+    expect(n.state!.reason, allOf(contains('did not answer'), contains('web: created')));
+    expect(d.calls.length, lessThan(100));
+  });
+
+  test('a health check that takes long is waited for, and the user is asked', () async {
+    use(StatefulDaemon(next: Behaviour.startsForEver));
+    var slow = false;
+    n.addListener((s) {
+      if (s?.step != UpdateStep.watch) return;
+      slow = s!.slow;
+      if (s.watched > const Duration(minutes: 9)) n.keepNow();
+    });
+    await update();
+    expect(slow, isTrue);
+    expect(n.state!.phase, UpdatePhase.done);
+  });
+
+  group('a machine that starts again in between', () {
+    /// Everything up to [until], then the phone is gone.
+    Future<void> upTo(UpdateStep until, {String policy = 'unless-stopped', String? api}) async {
+      d = StatefulDaemon();
+      d.setPolicy(d.oldId, policy);
+      final first = notifierFor(d, apiVersion: api, connected: () async => d.down ? null : DockerApiClient(d));
+      await first.look(d.oldId, 'web');
+      first.addListener((s) {
+        if (s?.step == until) d.down = true;
+      });
+      await first.start();
+      expect(first.state!.phase, UpdatePhase.interrupted);
+      first.dispose();
+      d
+        ..down = false
+        ..reboot();
+      n = notifierFor(d, apiVersion: api);
+      addTearDown(n.dispose);
+    }
+
+    test('after "create", with an old one that is down now: Finish still connects and compares', () async {
+      await upTo(UpdateStep.connect, policy: 'no', api: '1.41');
+      expect(StatefulDaemon.runs(d.named('web')), isFalse);
+      await n.resume(oldId: d.oldId, name: 'web', undo: false);
+      expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+      expect(((d.named('web')!['NetworkSettings'] as Map)['Networks'] as Map).keys, unorderedEquals(['shop_back', 'shop_front']));
+    });
+    test('policy "always": never both, and going back restores it', () async {
+      for (final undo in [false, true]) {
+        await upTo(UpdateStep.removeOld, policy: 'always');
+        expect(d.containers.values.where(StatefulDaemon.runs), hasLength(1));
+        await n.resume(oldId: d.oldId, name: 'web', undo: undo);
+        expect(n.state!.phase, undo ? UpdatePhase.undone : UpdatePhase.done, reason: n.state!.reason);
+        expect(d.policyOf(d.named('web')!), 'always');
+        expect(d.named('web')!['Image'], undo ? d.v1 : d.v2);
+      }
+    });
+  });
+
+  test('the name is taken from Docker, not from a list that is old', () async {
+    use(StatefulDaemon());
+    d.named('web')!['Name'] = '/shop';
+    await update();
+    expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+    expect(n.state!.name, 'shop');
+    expect(d.named('shop')!['Image'], d.v2);
+  });
+
+  test('"Keep it" just after it ended does not call that running', () async {
+    use(StatefulDaemon(next: Behaviour.startsForEver));
+    n.addListener((s) {
+      if (s?.step != UpdateStep.watch || s!.watched.inSeconds != 3) return;
+      final web = d.named('web')!;
+      (web['State'] as Map)
+        ..['Status'] = 'exited'
+        ..['Running'] = false;
+      n.keepNow();
+    });
+    await update();
+    expect(n.state!.phase, UpdatePhase.undone);
+  });
+
+  test('the old image is offered only when nobody else uses it', () async {
+    use(StatefulDaemon());
+    d.containers['e' * 64] = copyOf(d.named('web')!)
+      ..['Id'] = 'e' * 64
+      ..['Name'] = '/other'
+      ..['State'] = {'Status': 'exited', 'Running': false};
+    await update();
+    expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+    expect(n.state!.oldImage, isNull);
+  });
+
+  test('the mark in the list goes only with the update', () async {
+    d = StatefulDaemon(next: Behaviour.crashes);
+    final done = <String>[];
+    n = UpdateNotifier(
+        client: () => DockerApiClient(d), connected: () async => DockerApiClient(d), manyEndpoints: () => true,
+        pause: (_) async {}, updated: done.add);
+    addTearDown(n.dispose);
+    await update();
+    expect(done, isEmpty);
+    d.behaviour['v2'] = Behaviour.healthy;
+    await update();
+    expect(done, [d.oldId]);
+  });
+
+  test('a MAC address goes along, but not on a network that takes none', () async {
+    use(StatefulDaemon());
+    await update();
+    final sent = d.posts.firstWhere((c) => c.path == '/containers/create').body! as Map;
+    expect((((sent['NetworkingConfig'] as Map)['EndpointsConfig'] as Map)['shop_back'] as Map)['MacAddress'], isNotNull);
+    use(StatefulDaemon()..networkDriver = 'ipvlan');
+    await update();
+    final other = d.posts.firstWhere((c) => c.path == '/containers/create').body! as Map;
+    expect((((other['NetworkingConfig'] as Map)['EndpointsConfig'] as Map)['shop_back'] as Map).keys, isNot(contains('MacAddress')));
   });
 }

@@ -21,6 +21,9 @@ const _same = DeepCollectionEquality();
 
 String shortId(String id) => id.length > 12 ? id.substring(0, 12) : id;
 
+/// "/data/" and "/data" are one path.
+String _path(String p) => p.length > 1 && p.endsWith('/') ? _path(p.substring(0, p.length - 1)) : p;
+
 String nameOf(Map<String, dynamic> container) => (container['Name'] as String? ?? '').replaceFirst(RegExp('^/'), '');
 
 /// The create request, and the networks to attach before the first start.
@@ -50,6 +53,11 @@ String? whyNotUpdatable(Map<String, dynamic> container, List<DockerContainer> al
   if (isFixedImage(image, container['Image'] as String? ?? '')) {
     return 'Its image is fixed by digest or id, so there is no newer one of it.';
   }
+  if ((container['State'] as Map?)?['Paused'] == true) return 'It is paused. Unpause or stop it first.';
+  final linked = all.where((c) => c.id == id).expand((c) => c.linkedBy).toList();
+  if (linked.isNotEmpty) {
+    return '${linked.join(', ')} ${linked.length == 1 ? 'has' : 'have'} a link to this container and would lose it.';
+  }
   if (host['AutoRemove'] == true) {
     return 'It removes itself when it stops, so there would be nothing to go back to.';
   }
@@ -74,7 +82,10 @@ bool isFixedImage(String ref, String imageId) =>
 /// The request for a container with the settings of [container] on a newer
 /// image. What [oldImage] brought is taken out, so that the values of the new
 /// image count. [manyEndpoints]: the API is 1.44 or later.
-NewContainer newContainerFor(Map<String, dynamic> container, Map<String, dynamic> oldImage, {required bool manyEndpoints}) {
+///
+/// [noMac] are the networks that do not take a MAC address.
+NewContainer newContainerFor(Map<String, dynamic> container, Map<String, dynamic> oldImage,
+    {required bool manyEndpoints, Set<String> noMac = const {}}) {
   final source = jsonDecode(jsonEncode(container)) as Map<String, dynamic>;
   final config = source['Config'] as Map<String, dynamic>;
   final host = source['HostConfig'] as Map<String, dynamic>;
@@ -112,7 +123,7 @@ NewContainer newContainerFor(Map<String, dynamic> container, Map<String, dynamic
           e.key == mode || (e.value as Map)['NetworkID'] == mode || e.key == 'bridge' && (mode == 'default' || mode == ''));
       final first = byMode.isEmpty ? attached.keys.first : byMode.first.key;
       if (byMode.isEmpty) host['NetworkMode'] = first;
-      final all = {for (final e in attached.entries) e.key: _endpoint(e.value as Map, id)};
+      final all = {for (final e in attached.entries) e.key: _endpoint(e.value as Map, id, mac: !noMac.contains(e.key))};
       if (manyEndpoints) {
         networking = {'EndpointsConfig': all};
       } else {
@@ -160,9 +171,9 @@ void _nameVolumes(Map<String, dynamic> host, List<Map<String, dynamic>> mounts) 
   };
   final binds = (host['Binds'] as List? ?? const []).cast<String>();
   // host:container[:options]; a volume by name has no slash before the colon.
-  final covered = {for (final b in binds) b.split(':').elementAtOrNull(1) ?? b};
+  final covered = {for (final b in binds) _path(b.split(':').elementAtOrNull(1) ?? b)};
   for (final m in (host['Mounts'] as List? ?? const []).cast<Map<String, dynamic>>()) {
-    final target = m['Target'] as String? ?? '';
+    final target = _path(m['Target'] as String? ?? '');
     covered.add(target);
     if (m['Type'] == 'volume' && (m['Source'] as String? ?? '').isEmpty && names.containsKey(target)) {
       m['Source'] = names[target]!['Name'];
@@ -176,21 +187,23 @@ void _nameVolumes(Map<String, dynamic> host, List<Map<String, dynamic>> mounts) 
 }
 
 /// What a person can have set of a network attachment.
-Map<String, dynamic> _endpoint(Map<dynamic, dynamic> e, String id) {
+Map<String, dynamic> _endpoint(Map<dynamic, dynamic> e, String id, {bool mac = true}) {
   final aliases = {
     for (final a in (e['Aliases'] as List? ?? const []).cast<String>())
       if (a != shortId(id)) a,
   };
   bool set(Object? v) => v is Map ? v.isNotEmpty : v is List ? v.isNotEmpty : v != null && v != 0 && v != '';
-  final mac = e['MacAddress'] as String? ?? '';
-  // Docker makes up addresses with the "locally administered" bit. One
-  // without it was chosen by a person.
-  final first = int.tryParse(mac.split(':').first, radix: 16);
+  // Docker does not say whether a person chose the address. One it made up
+  // does no harm either, as the old container never runs beside the new one;
+  // but older versions make it from the IP address, which can be another now.
+  final address = e['MacAddress'] as String? ?? '';
+  final parts = (e['IPAddress'] as String? ?? '').split('.').map(int.tryParse);
+  final fromIp = ['02', '42', for (final p in parts) (p ?? 0).toRadixString(16).padLeft(2, '0')].join(':');
   return {
     for (final key in ['IPAMConfig', 'Links', 'DriverOpts', 'GwPriority'])
       if (set(e[key])) key: e[key],
     if (aliases.isNotEmpty) 'Aliases': aliases.toList(),
-    if (first != null && first & 2 == 0) 'MacAddress': mac,
+    if (mac && address.isNotEmpty && address != fromIp) 'MacAddress': address,
   };
 }
 
@@ -211,7 +224,7 @@ List<String> differences({
   for (final MapEntry(key: target, value: mount) in old.entries) {
     if (now[target] != mount) found.add('${now.containsKey(target) ? 'Another mount' : 'No mount'} at $target');
   }
-  final own = ((newImage['Config'] as Map?)?['Volumes'] as Map? ?? const {}).keys.toSet();
+  final own = ((newImage['Config'] as Map?)?['Volumes'] as Map? ?? const {}).keys.map((k) => _path(k as String)).toSet();
   for (final target in now.keys) {
     if (!old.containsKey(target) && !own.contains(target)) found.add('An extra mount at $target');
   }
@@ -220,7 +233,10 @@ List<String> differences({
   // Mounts are compared above and networks below; the rest is not a setting.
   const skip = {'Binds', 'Mounts', 'NetworkMode', 'Links', 'ContainerIDFile', 'MaskedPaths', 'ReadonlyPaths', 'ConsoleSize'};
   for (final key in {...a.keys, ...b.keys}) {
-    if (!skip.contains(key) && !_same.equals(_bare(a[key]), _bare(b[key]))) found.add('Another $key');
+    if (skip.contains(key) || _same.equals(_bare(a[key]), _bare(b[key]))) continue;
+    // The update itself told the old one not to start again.
+    if (key == 'RestartPolicy' && (a[key] as Map?)?['Name'] == 'no' && (b[key] as Map?)?['Name'] == 'always') continue;
+    found.add('Another $key');
   }
 
   final asked = sent['NetworkingConfig'] == null
@@ -248,7 +264,7 @@ List<String> differences({
   }
   final labels = config['Labels'] as Map? ?? const {};
   for (final MapEntry(key: name, :value) in (sent['Labels'] as Map? ?? const {}).entries) {
-    if (labels[name] != value) found.add('Another label $name');
+    if (labels[name] != value && name != kWasRunningLabel) found.add('Another label $name');
   }
   for (final key in ['Cmd', 'User', 'WorkingDir', 'Hostname']) {
     if (sent.containsKey(key) && !_same.equals(_bare(sent[key]), _bare(config[key]))) found.add('Another $key');

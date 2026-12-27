@@ -166,7 +166,7 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
         final watching = run.step == UpdateStep.watch;
         return [
           _Working(switch (run.step) {
-            UpdateStep.stopOld || UpdateStep.renameOld => 'Stopping the old container...',
+            UpdateStep.calmOld || UpdateStep.stopOld || UpdateStep.renameOld => 'Stopping the old container...',
             UpdateStep.renameNew || UpdateStep.startNew => 'Starting the new container...',
             UpdateStep.watch => 'Watching the new container... ${run.watched.inSeconds} s',
             UpdateStep.removeOld || UpdateStep.done => 'Removing the old container...',
@@ -174,7 +174,10 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
           }),
           const _Text('Keep the app open until this is done.'),
           if (watching) ...[
-            const _Text('If it ends, restarts or becomes unhealthy, the old container comes back by itself.'),
+            _Text(run.slow
+                ? 'Its health check still says that it is starting. Keep waiting, keep it as it is, or go back. '
+                    'It may be changing its data: stopping it in the middle can damage that.'
+                : 'If it ends, restarts or becomes unhealthy, the old container comes back by itself.'),
             Wrap(spacing: 8, runSpacing: 8, children: [
               FilledButton.tonal(onPressed: notifier.keepNow, child: const Text('Keep it')),
               OutlinedButton(onPressed: notifier.goBack, child: const Text('Go back')),
@@ -191,7 +194,8 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
 
       case UpdatePhase.done:
         return [
-          _Title(Icons.check_circle_outline, '${run.name} runs the new image'),
+          _Title(Icons.check_circle_outline, '${run.name} has the new image'),
+          if (run.reason != null) _Text(run.reason!),
           if (_imageNote != null)
             _Text(_imageNote!)
           else if (run.oldImage != null) ...[
@@ -204,7 +208,8 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
 
       case UpdatePhase.undone:
         return [
-          const _Title(Icons.undo, 'The old container is back'),
+          _Title(Icons.undo, 'The old container is back${run.oldTrouble == null ? '' : ', but does not run'}'),
+          if (run.oldTrouble != null) _Text(run.oldTrouble!),
           if (run.reason != null) _Text(run.reason!),
           if (run.log.isNotEmpty) _Log(run.log),
           close,
@@ -304,6 +309,8 @@ class _Plan extends StatelessWidget {
             'That brings back the container, not its data: if the new version changes its database, '
                 'the old one may not work with it any more.',
             'Compose files are not changed.',
+            'If this phone reaches the server through $name, for example a VPN or a proxy, do not update it here: '
+                'the connection would end half way.',
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

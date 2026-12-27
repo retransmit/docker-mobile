@@ -17,6 +17,9 @@ class ContainerFacts {
   /// Null without a health check.
   final String? health;
   final Set<String> networks;
+
+  /// The name of its restart policy.
+  final String policy;
   const ContainerFacts({
     required this.id,
     required this.name,
@@ -25,6 +28,7 @@ class ContainerFacts {
     this.restarts = 0,
     this.health,
     this.networks = const {},
+    this.policy = 'no',
   });
 
   factory ContainerFacts.of(Map<String, dynamic> raw) {
@@ -36,9 +40,13 @@ class ContainerFacts {
       exitCode: state['ExitCode'] as int? ?? 0,
       restarts: raw['RestartCount'] as int? ?? 0,
       health: switch ((state['Health'] as Map?)?['Status']) { final String h when h != 'none' && h != '' => h, _ => null },
+      policy: ((raw['HostConfig'] as Map?)?['RestartPolicy'] as Map?)?['Name'] as String? ?? 'no',
       networks: {...((raw['NetworkSettings'] as Map?)?['Networks'] as Map? ?? const {}).keys.cast<String>()},
     );
   }
+
+  /// Docker is removing it, or tried to: it cannot be used any more.
+  bool get leaving => status == 'removing' || status == 'dead';
 
   bool get up => const {'running', 'restarting', 'paused'}.contains(status);
 }
@@ -59,25 +67,30 @@ class UpdateSituation {
       {required this.old, required this.fresh, required this.wantedName, required this.oldId, required this.oldRan});
 }
 
-enum UpdateStep { create, connect, compare, stopOld, renameOld, renameNew, startNew, watch, removeOld, done }
+enum UpdateStep { create, connect, compare, calmOld, stopOld, renameOld, renameNew, startNew, watch, removeOld, done }
 
 /// The new one goes last: its labels are what tells another phone, or this
 /// app after a crash, that there is something left to do.
-enum UndoStep { stopNew, renameNew, renameOld, startOld, removeNew, done }
+enum UndoStep { stopNew, renameNew, renameOld, restorePolicy, startOld, removeNew, done }
+
+/// Both have the names they had before the switch, whether the old one runs
+/// or not: the machine can have been started again since.
+bool isUntouched(UpdateSituation s) => s.old?.name == s.wantedName && s.fresh?.name != s.wantedName;
 
 /// [connected]: the new one is attached to all the networks it needs.
 /// [compared]: it was found to have the settings of the old one.
 /// [started]: it was started since the update began or went on.
 /// [kept]: it was watched long enough, or the user wants to keep it.
 UpdateStep nextStep(UpdateSituation s, {required bool connected, required bool compared, required bool started, required bool kept}) {
-  final old = s.old, fresh = s.fresh;
+  final old = s.old?.leaving == true ? null : s.old, fresh = s.fresh;
   if (fresh == null) return UpdateStep.create;
   if (old != null) {
-    final untouched = old.name == s.wantedName && (old.up || !s.oldRan);
-    if (untouched) {
+    if (isUntouched(s)) {
       if (!connected) return UpdateStep.connect;
       if (!compared) return UpdateStep.compare;
     }
+    // Else a restart of the machine would start both, on the same data.
+    if (old.policy == 'always') return UpdateStep.calmOld;
     // Also when it runs again because Docker itself was restarted.
     if (old.up) return UpdateStep.stopOld;
     if (old.name == s.wantedName) return UpdateStep.renameOld;
@@ -90,13 +103,15 @@ UpdateStep nextStep(UpdateSituation s, {required bool connected, required bool c
   return old == null ? UpdateStep.done : UpdateStep.removeOld;
 }
 
-UndoStep nextUndo(UpdateSituation s) {
+/// [startedOld]: once is enough, whatever becomes of it.
+UndoStep nextUndo(UpdateSituation s, {bool startedOld = false}) {
   final fresh = s.fresh;
   if (fresh != null && fresh.up) return UndoStep.stopNew;
   if (s.old!.name != s.wantedName) {
     return fresh != null && fresh.name == s.wantedName ? UndoStep.renameNew : UndoStep.renameOld;
   }
-  if (s.oldRan && !s.old!.up) return UndoStep.startOld;
+  if (fresh != null && fresh.policy == 'always' && s.old!.policy != 'always') return UndoStep.restorePolicy;
+  if (s.oldRan && !s.old!.up && !startedOld) return UndoStep.startOld;
   return fresh == null ? UndoStep.done : UndoStep.removeNew;
 }
 
@@ -104,7 +119,7 @@ UndoStep nextUndo(UpdateSituation s) {
 /// so somebody else had a hand in it. Null when all is well.
 String? conflictOf(UpdateSituation s, {required bool undoing}) {
   final old = s.old, fresh = s.fresh;
-  if (old == null && undoing) return 'The old container is gone, there is nothing to go back to.';
+  if (undoing && (old == null || old.leaving)) return 'The old container is gone, there is nothing to go back to.';
   if (old == null && fresh == null) return 'Neither the old nor the new container is there any more.';
   if (old != null && old.name != s.wantedName && old.name != retiredName(s.wantedName, s.oldId)) {
     return 'Somebody renamed the old container, to ${old.name}.';
@@ -127,6 +142,11 @@ class Failed extends Verdict {
   Failed(this.reason);
 }
 
+/// What to say of the old container [c] a moment after it was started again.
+/// Null when it runs.
+String? troubleOf(ContainerFacts c) =>
+    verdictOf(c, Duration.zero) is Failed && c.health != 'unhealthy' ? (verdictOf(c, Duration.zero)! as Failed).reason : null;
+
 /// Whether the new container [c], watched for [time], does what it should.
 /// Null: not known yet.
 Verdict? verdictOf(ContainerFacts c, Duration time) {
@@ -136,6 +156,8 @@ Verdict? verdictOf(ContainerFacts c, Duration time) {
     'healthy' => Passed(),
     'unhealthy' => Failed('Its health check says unhealthy.'),
     null => time >= const Duration(seconds: 10) ? Passed() : null,
-    _ => time >= const Duration(minutes: 2) ? Failed('It was not healthy after two minutes.') : null,
+    // Still starting. Some take very long, to change a database for example:
+    // stopping them in the middle is worse than waiting for the user.
+    _ => null,
   };
 }

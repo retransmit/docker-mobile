@@ -91,6 +91,7 @@ class UnfinishedUpdateRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _UpdateCard(
         text: 'Update of ${update.name} not finished',
+        note: 'Unless another phone is doing it right now.',
         actions: [
           // The likely one first.
           for (final (label, action) in update.forward
@@ -113,8 +114,9 @@ class RunningUpdateRow extends StatelessWidget {
 
 class _UpdateCard extends StatelessWidget {
   final String text;
+  final String? note;
   final List<(String, VoidCallback)> actions;
-  const _UpdateCard({required this.text, required this.actions});
+  const _UpdateCard({required this.text, this.note, required this.actions});
 
   @override
   Widget build(BuildContext context) => Card(
@@ -126,6 +128,11 @@ class _UpdateCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600))),
             ]),
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 36, bottom: 4),
+                child: Text(note!, style: Theme.of(context).textTheme.bodySmall),
+              ),
             if (actions.isNotEmpty)
               Wrap(spacing: 8, children: [
                 for (final (i, (label, action)) in actions.indexed)

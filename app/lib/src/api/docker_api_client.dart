@@ -257,8 +257,13 @@ class DockerApiClient {
       await _post('/networks/$network/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
       ok: const {200});
 
+  /// [policy] as in HostConfig: whether Docker starts the container by itself.
+  Future<void> setRestartPolicy(String id, Map<String, dynamic> policy) async =>
+      _ensure(await _post('/containers/$id/update', body: {'RestartPolicy': policy}), ok: const {200});
+
+  /// Long budget: a mount or a device can keep the daemon waiting.
   Future<void> startContainer(String id) async =>
-      _ensure(await _post('/containers/$id/start'), ok: const {204, 304});
+      _ensure(await _post('/containers/$id/start', timeout: kLongRequestTimeout), ok: const {204, 304});
 
   /// Long budget: the daemon holds this open until the container exits.
   Future<void> stopContainer(String id) async =>

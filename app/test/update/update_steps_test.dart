@@ -1,7 +1,8 @@
 import 'package:docker_mobile/src/update/update_steps.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-ContainerFacts f(String id, String name, String status) => ContainerFacts(id: id, name: name, status: status);
+ContainerFacts f(String id, String name, String status, {String policy = 'no'}) =>
+    ContainerFacts(id: id, name: name, status: status, policy: policy);
 
 void main() {
   UpdateSituation s(ContainerFacts? old, ContainerFacts? fresh, {bool ran = true}) =>
@@ -20,7 +21,8 @@ void main() {
     expect(next(s(f('old', 'web', 'running'), f('f', tmp, 'created')), connected: false), UpdateStep.connect);
     expect(next(s(f('old', 'web', 'running'), f('f', tmp, 'created'))), UpdateStep.compare);
     expect(next(s(f('old', 'web', 'running'), f('f', tmp, 'created')), compared: true), UpdateStep.stopOld);
-    expect(next(s(f('old', 'web', 'exited'), f('f', tmp, 'created'))), UpdateStep.renameOld);
+    expect(next(s(f('old', 'web', 'exited'), f('f', tmp, 'created')), compared: true), UpdateStep.renameOld);
+    expect(next(s(f('old', 'web', 'exited'), f('f', tmp, 'created'))), UpdateStep.compare); // after a restart of the machine
     expect(next(s(f('old', was, 'exited'), f('f', tmp, 'created'))), UpdateStep.renameNew);
     expect(next(s(f('old', was, 'exited'), f('f', 'web', 'created'))), UpdateStep.startNew);
     expect(next(s(f('old', was, 'exited'), f('f', 'web', 'running'))), UpdateStep.watch);
@@ -55,6 +57,8 @@ void main() {
     expect(nextUndo(s(f('old', 'web', 'exited'), f('f', tmp, 'exited'))), UndoStep.startOld);
     expect(nextUndo(s(f('old', was, 'exited'), null)), UndoStep.renameOld);
     expect(nextUndo(s(f('old', 'web', 'exited'), null, ran: false)), UndoStep.done);
+    // Started once, whatever became of it.
+    expect(nextUndo(s(f('old', 'web', 'exited'), f('f', tmp, 'exited')), startedOld: true), UndoStep.removeNew);
   });
 
   test('what it did not leave like that stops it', () {
@@ -76,7 +80,7 @@ void main() {
           ContainerFacts(id: 'f', name: 'web', status: status, health: health);
       expect(verdictOf(h('healthy'), Duration.zero), isA<Passed>());
       expect(verdictOf(h('starting'), const Duration(seconds: 119)), isNull);
-      expect(v(h('starting'), long), contains('two minutes'));
+      expect(verdictOf(h('starting'), long), isNull); // the user decides
       expect(v(h('unhealthy'), Duration.zero), contains('unhealthy'));
     });
     test('without one it has to run for ten seconds', () {
@@ -89,5 +93,29 @@ void main() {
       expect(v(const ContainerFacts(id: 'f', name: 'w', status: 'running', restarts: 1), Duration.zero), contains('restart'));
       expect(v(f('f', 'w', 'restarting'), Duration.zero), contains('restart'));
     });
+  });
+
+  test('an old one that Docker would start by itself is told not to, and gets that back', () {
+    const tmp = 'web-new-old';
+    UpdateSituation s(ContainerFacts old, ContainerFacts fresh) =>
+        UpdateSituation(old: old, fresh: fresh, wantedName: 'web', oldId: 'old', oldRan: true);
+    UpdateStep forward(UpdateSituation x) => nextStep(x, connected: true, compared: true, started: false, kept: false);
+    expect(forward(s(f('old', 'web', 'running', policy: 'always'), f('f', tmp, 'created', policy: 'always'))), UpdateStep.calmOld);
+    expect(forward(s(f('old', 'web', 'running'), f('f', tmp, 'created', policy: 'always'))), UpdateStep.stopOld);
+    expect(forward(s(f('old', 'web', 'running', policy: 'unless-stopped'), f('f', tmp, 'created', policy: 'unless-stopped'))),
+        UpdateStep.stopOld);
+    expect(nextUndo(s(f('old', 'web', 'exited'), f('f', tmp, 'exited', policy: 'always'))), UndoStep.restorePolicy);
+    expect(nextUndo(s(f('old', 'web', 'exited', policy: 'always'), f('f', tmp, 'exited', policy: 'always'))), UndoStep.startOld);
+  });
+
+  test('an old one that is being removed counts as gone', () {
+    UpdateSituation s(String status, {String freshStatus = 'running'}) => UpdateSituation(
+        old: f('old', 'web-old-old', status), fresh: f('f', 'web', freshStatus), wantedName: 'web', oldId: 'old', oldRan: true);
+    for (final status in ['removing', 'dead']) {
+      expect(nextStep(s(status), connected: true, compared: false, started: false, kept: false), UpdateStep.done);
+      expect(nextStep(s(status, freshStatus: 'exited'), connected: true, compared: false, started: false, kept: false),
+          UpdateStep.startNew);
+      expect(conflictOf(s(status), undoing: true), contains('nothing to go back to'));
+    }
   });
 }

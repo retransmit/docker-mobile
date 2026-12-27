@@ -53,7 +53,12 @@ class UpdateRun {
 
   /// How long the new one has been watched.
   final Duration watched;
+
+  /// Why it was refused, undone or failed; after an update what is left over.
   final String? reason;
+
+  /// What is wrong with the old container after going back to it.
+  final String? oldTrouble;
 
   /// The last lines the new one wrote, when it was not kept.
   final List<String> log;
@@ -70,22 +75,25 @@ class UpdateRun {
     this.progress,
     this.watched = Duration.zero,
     this.reason,
+    this.oldTrouble,
     this.log = const [],
     this.oldImage,
   });
 
   UpdateRun to(UpdatePhase phase,
-          {String? image,
+          {String? name,
+          String? image,
           UpdateState? check,
           UpdateStep? step,
           double? progress,
           Duration watched = Duration.zero,
           String? reason,
+          String? oldTrouble,
           List<String>? log,
           String? oldImage}) =>
       UpdateRun(
         oldId: oldId,
-        name: name,
+        name: name ?? this.name,
         image: image ?? this.image,
         phase: phase,
         check: check ?? this.check,
@@ -93,9 +101,13 @@ class UpdateRun {
         progress: progress,
         watched: watched,
         reason: reason,
+        oldTrouble: oldTrouble,
         log: log ?? this.log,
         oldImage: oldImage,
       );
+
+  /// It has been starting for so long that the user should decide.
+  bool get slow => watched >= const Duration(minutes: 2);
 
   /// From the switch on, the app should stay open.
   bool get switching => phase == UpdatePhase.working || phase == UpdatePhase.undoing;
@@ -123,7 +135,8 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
 
   /// Wraps the time in which containers are changed, for the container list.
   final Future<void> Function(String id, Future<void> Function() work) _during;
-  final void Function(String id) _changed;
+  final void Function() _changed;
+  final void Function(String id) _updated;
 
   UpdateNotifier({
     required this._client,
@@ -131,10 +144,12 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     required this._manyEndpoints,
     Future<void> Function(Duration)? pause,
     Future<void> Function(String id, Future<void> Function() work)? during,
-    void Function(String id)? changed,
+    void Function()? changed,
+    void Function(String id)? updated,
   })  : _pause = pause ?? Future<void>.delayed,
         _during = during ?? ((_, work) => work()),
-        _changed = changed ?? ((_) {}),
+        _changed = changed ?? (() {}),
+        _updated = updated ?? ((_) {}),
         super(null);
 
   bool _busy = false;
@@ -152,7 +167,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
   /// Looks whether there is a newer image for container [id]. Changes nothing.
   Future<void> look(String id, String name) async {
     if (_busy) return;
-    final run = UpdateRun(oldId: id, name: name, phase: UpdatePhase.looking);
+    var run = UpdateRun(oldId: id, name: name, phase: UpdatePhase.looking);
     _show(run);
     bool stale() => _busy || !identical(state, run);
     try {
@@ -161,6 +176,8 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
       final raw = await client.inspectContainerRaw(id);
       final all = await client.listContainers();
       if (!mounted || stale()) return;
+      // The list it was opened from can be older than a new name.
+      _show(run = run.to(UpdatePhase.looking, name: nameOf(raw)));
       final image = (raw['Config'] as Map)['Image'] as String? ?? '';
       final why = whyNotUpdatable(raw, all);
       if (why != null) return _show(run.to(UpdatePhase.refused, image: image, reason: why));
@@ -188,7 +205,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
       _show(run.to(UpdatePhase.failed, reason: e.reason));
     } finally {
       _busy = false;
-      if (mounted) _changed(run.oldId);
+      if (mounted) _changed();
     }
   }
 
@@ -202,7 +219,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
       await _during(oldId, () => _switch(run, begun: true, undo: undo));
     } finally {
       _busy = false;
-      if (mounted) _changed(run.oldId);
+      if (mounted) _changed();
     }
   }
 
@@ -273,14 +290,23 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     String? oldImage;
     var log = const <String>[];
     var lost = 0;
+    var settled = false; // found good: from here on nothing takes it back
+    var startedOld = false;
+    var seenFresh = begun;
+    // The step that got no answer last, and how often in a row.
+    Object? silent;
+    var silences = 0;
+    var removals = 0;
     UpdateSituation? s;
     while (mounted) {
       final client = await _connected();
       if (!mounted) return;
       if (client == null || lost > 20) return _show(run.to(UpdatePhase.interrupted));
+      Object? step;
       try {
         final old = await _raw(client, run.oldId);
-        final fresh = await _freshFor(client, run.oldId);
+        final all = await client.listContainers();
+        final fresh = await _freshFor(client, all, run.oldId);
         oldImage = old?['Image'] as String? ?? oldImage;
         final labels = (fresh?['Config'] as Map?)?['Labels'] as Map?;
         s = UpdateSituation(
@@ -288,18 +314,25 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
           fresh: fresh == null ? null : ContainerFacts.of(fresh),
           oldId: run.oldId,
           wantedName: labels?[kNameLabel] as String? ?? run.name,
-          oldRan: labels == null ? s?.oldRan ?? ContainerFacts.of(old ?? const {'Id': ''}).up : labels[kWasRunningLabel] == 'true',
+          // Without the new one nothing tells any more; then it had better run.
+          oldRan: labels == null
+              ? s?.oldRan ?? (begun || ContainerFacts.of(old ?? const {'Id': ''}).up)
+              : labels[kWasRunningLabel] == 'true',
         );
         lost = 0;
         if (created || undoing) {
-          final conflict = conflictOf(s, undoing: undoing);
-          if (conflict != null) return _show(run.to(UpdatePhase.failed, reason: _withFacts(conflict, s)));
+          final conflict =
+              fresh == null && seenFresh && !undoing ? 'The new container is gone.' : conflictOf(s, undoing: undoing);
+          if (conflict != null) {
+            return _show(run.to(UpdatePhase.failed, reason: _withFacts([?reason, conflict].join('\n\n'), s), log: log));
+          }
         }
+        seenFresh = seenFresh || fresh != null;
 
         if (undoing) {
-          final step = nextUndo(s);
+          final back = step = nextUndo(s, startedOld: startedOld);
           _show(run.to(UpdatePhase.undoing, reason: reason, log: log));
-          switch (step) {
+          switch (back) {
             case UndoStep.stopNew:
               await client.stopContainer(s.fresh!.id);
             case UndoStep.removeNew:
@@ -308,10 +341,15 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
               await client.renameContainer(s.fresh!.id, temporaryName(s.wantedName, run.oldId));
             case UndoStep.renameOld:
               await client.renameContainer(run.oldId, s.wantedName);
+            case UndoStep.restorePolicy:
+              await client.setRestartPolicy(
+                  run.oldId, ((fresh!['HostConfig'] as Map)['RestartPolicy'] as Map).cast<String, dynamic>());
             case UndoStep.startOld:
               await client.startContainer(run.oldId);
+              startedOld = true;
             case UndoStep.done:
-              return _show(run.to(UpdatePhase.undone, reason: reason, log: log));
+              final trouble = s.oldRan ? await _troubleOf(client, run.oldId) : null;
+              return _show(run.to(UpdatePhase.undone, reason: reason, oldTrouble: trouble, log: log));
           }
           continue;
         }
@@ -321,16 +359,16 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
         Map<String, dynamic>? image;
         Future<NewContainer> request() async {
           image ??= await client.inspectImageRaw(old!['Image'] as String);
-          return wanted ??= newContainerFor(old!, image!, manyEndpoints: _manyEndpoints());
+          return wanted ??=
+              newContainerFor(old!, image!, manyEndpoints: _manyEndpoints(), noMac: await _withoutMac(client));
         }
 
-        final untouched = s.old?.name == s.wantedName && (s.old!.up || !s.oldRan);
-        final missing = fresh != null && untouched
+        final missing = fresh != null && isUntouched(s) && !s.old!.leaving && compared != s.fresh!.id
             ? (await request()).connect.keys.where((n) => !s!.fresh!.networks.contains(n)).toList()
             : const <String>[];
-        final step = nextStep(s, connected: missing.isEmpty, compared: compared == s.fresh?.id, started: started, kept: _keep);
-        if (step != UpdateStep.watch) _show(run.to(UpdatePhase.working, step: step));
-        switch (step) {
+        final next = step = nextStep(s, connected: missing.isEmpty, compared: compared == s.fresh?.id, started: started, kept: _keep);
+        if (next != UpdateStep.watch) _show(run.to(UpdatePhase.working, step: next));
+        switch (next) {
           case UpdateStep.create:
             final body = (await request()).body;
             created = true;
@@ -347,6 +385,8 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
               throw _Stop('The new container would not have the same settings:\n${found.join('\n')}');
             }
             compared = s.fresh!.id;
+          case UpdateStep.calmOld:
+            await client.setRestartPolicy(run.oldId, const {'Name': 'no', 'MaximumRetryCount': 0});
           case UpdateStep.stopOld:
             await client.stopContainer(run.oldId);
           case UpdateStep.renameOld:
@@ -364,15 +404,40 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
               throw _Stop(failed);
             }
           case UpdateStep.removeOld:
+            settled = true;
             await client.removeContainer(run.oldId, removeVolumes: false);
           case UpdateStep.done:
-            return _show(run.to(UpdatePhase.done, oldImage: oldImage));
+            settled = true;
+            // Docker can take its time to remove it; what is left is told.
+            if (s.old != null && ++removals <= 30) {
+              await _pause(const Duration(seconds: 1));
+              continue;
+            }
+            return _finish(run, all, oldImage, s.old == null ? null : _leftOver(s.old!, 'Docker is still at it'));
         }
       } on DockerError catch (e) {
         if (_isLost(e)) {
           lost++;
+          silences = step != null && step == silent ? silences + 1 : 0;
+          silent = step;
+          // The step may have been done all the same, so look first. But one
+          // that is never answered must not be tried for ever.
+          if (silences >= 5) {
+            final text = 'Docker did not answer, several times, to one step of ${undoing ? 'going back' : 'the update'}: $e';
+            return settled
+                ? _finish(run, const [], null, s?.old == null ? null : _leftOver(s!.old!, '$e'))
+                : _show(run.to(UpdatePhase.failed, reason: _withFacts(text, s), log: log));
+          }
           await _pause(const Duration(seconds: 1));
           continue;
+        }
+        if (settled) {
+          // Gone in the meantime, or on its way: look again.
+          if ((e.statusCode == 404 || e.statusCode == 409) && ++removals <= 30) {
+            await _pause(const Duration(seconds: 1));
+            continue;
+          }
+          return _finish(run, const [], null, s?.old == null ? null : _leftOver(s!.old!, '$e'));
         }
         if (undoing) return _show(run.to(UpdatePhase.failed, reason: _withFacts('Going back failed: $e', s), log: log));
         reason = '$e';
@@ -384,6 +449,37 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
         undoing = true;
       }
     }
+  }
+
+  /// [all] are the containers there are, to see who else uses the old image.
+  void _finish(UpdateRun run, List<DockerContainer> all, String? oldImage, String? leftOver) {
+    final free = all.isNotEmpty && leftOver == null && !all.any((c) => c.imageId == oldImage && c.id != run.oldId);
+    _show(run.to(UpdatePhase.done, reason: leftOver, oldImage: free ? oldImage : null));
+    if (mounted) _updated(run.oldId);
+  }
+
+  static String _leftOver(ContainerFacts old, String why) =>
+      'The old container could not be removed and is still there as ${old.name}: $why';
+
+  /// The networks whose driver gives no container an address of its own.
+  static Future<Set<String>> _withoutMac(DockerApiClient client) async => {
+        for (final n in await client.listNetworks())
+          if (!const {'bridge', 'macvlan', 'overlay'}.contains(n.driver)) n.name,
+      };
+
+  /// The old one was started again: does it stay up? Null when it does.
+  Future<String?> _troubleOf(DockerApiClient client, String id) async {
+    try {
+      for (var i = 0; i < 5 && mounted; i++) {
+        final raw = await _raw(client, id);
+        final trouble = raw == null ? 'It is gone.' : troubleOf(ContainerFacts.of(raw));
+        if (trouble != null) return trouble;
+        await _pause(const Duration(seconds: 1));
+      }
+    } on DockerError {
+      // The list shows how it is.
+    }
+    return null;
   }
 
   static String _withFacts(String text, UpdateSituation? s) => [
@@ -402,8 +498,8 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     }
   }
 
-  static Future<Map<String, dynamic>?> _freshFor(DockerApiClient client, String oldId) async {
-    final found = (await client.listContainers()).where((c) => c.labels[kReplacesLabel] == oldId).firstOrNull;
+  static Future<Map<String, dynamic>?> _freshFor(DockerApiClient client, List<DockerContainer> all, String oldId) async {
+    final found = all.where((c) => c.labels[kReplacesLabel] == oldId).firstOrNull;
     return found == null ? null : _raw(client, found.id);
   }
 
@@ -413,10 +509,12 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     while (mounted) {
       _show(run.to(UpdatePhase.working, step: UpdateStep.watch, watched: time));
       if (_back) return 'You went back to the old container.';
-      if (_keep) return null;
       final raw = await _raw(client, id);
       if (raw == null) return 'The new container is gone.';
-      switch (verdictOf(ContainerFacts.of(raw), time)) {
+      final facts = ContainerFacts.of(raw);
+      // To be kept it has to be there, whatever else is wrong with it.
+      if (_keep && facts.up) return null;
+      switch (verdictOf(facts, time)) {
         case Passed():
           return null;
         case Failed(:final reason):
@@ -466,8 +564,8 @@ final updateProvider = StateNotifierProvider<UpdateNotifier, UpdateRun?>((ref) {
     connected: connected,
     manyEndpoints: () => compareApiVersions(container.read(sessionProvider).apiVersion ?? '0', '1.44') >= 0,
     during: (id, work) => container.read(containerActionsProvider.notifier).run(id, 'Updating...', work),
-    changed: (id) {
-      container.read(updateMarksProvider.notifier).forget(id);
+    updated: (id) => container.read(updateMarksProvider.notifier).forget(id),
+    changed: () {
       container.invalidate(containersProvider);
       container.invalidate(imagesProvider);
     },

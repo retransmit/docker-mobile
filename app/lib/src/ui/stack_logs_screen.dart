@@ -51,6 +51,7 @@ class StackLogsScreen extends ConsumerWidget {
                     label: Text(name, style: TextStyle(color: readableOn(ansiColor(colors[name]!, scheme.brightness), scheme.surface))),
                     backgroundColor: scheme.surface,
                     selectedColor: scheme.surface,
+                    checkmarkColor: readableOn(ansiColor(colors[name]!, scheme.brightness), scheme.surface),
                     side: BorderSide(color: scheme.outlineVariant),
                     selected: !hidden.contains(name),
                     onSelected: (show) =>

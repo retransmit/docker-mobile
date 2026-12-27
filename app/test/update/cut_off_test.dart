@@ -91,4 +91,24 @@ void main() {
       }
     });
   }
+
+  test('an old one that is left alone under its other name can be brought back', () async {
+    final d = StatefulDaemon();
+    final web = d.named('web')!;
+    web['Name'] = '/web-old-${d.oldId.substring(0, 12)}';
+    await d.post('/containers/${d.oldId}/stop');
+    final left = unfinishedUpdates(await DockerApiClient(d).listContainers()).single;
+    expect((left.name, left.canFinish), ('web', false));
+    final n = notifierFor(d);
+    await n.resume(oldId: left.oldId, name: left.name, undo: true);
+    expect(n.state!.phase, UpdatePhase.undone, reason: n.state!.reason);
+    expect(StatefulDaemon.runs(d.named('web')), isTrue);
+    // With another one under the name there is nothing to repair.
+    d.named('web')!['Name'] = '/web-old-${d.oldId.substring(0, 12)}';
+    final other = Map<String, dynamic>.of(d.containers[d.oldId]!)
+      ..['Id'] = 'e' * 64
+      ..['Name'] = '/web';
+    d.containers['e' * 64] = other;
+    expect(unfinishedUpdates(await DockerApiClient(d).listContainers()), isEmpty);
+  });
 }

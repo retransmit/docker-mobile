@@ -87,12 +87,20 @@ class DockerContainer {
         _ => ContainerHealth.none,
       };
 
-  /// The API puts a slash before every name; `docker ps` leaves it out.
+  /// The API puts a slash before every name; `docker ps` leaves it out. A
+  /// name with another slash, "/app/db", is what a link from `app` calls it.
   String get name {
-    final first = names.isEmpty ? '' : names.first.replaceFirst(RegExp('^/'), '');
+    final own = names.where((n) => n.lastIndexOf('/') <= 0).firstOrNull ?? '';
+    final first = own.replaceFirst(RegExp('^/'), '');
     if (first.isNotEmpty) return first;
     return id.length > 12 ? id.substring(0, 12) : id;
   }
+
+  /// The containers that reach this one through a link.
+  Set<String> get linkedBy => {
+        for (final n in names)
+          if (n.lastIndexOf('/') > 0) n.split('/')[1],
+      };
 
   /// The code it ended with, or null while it runs.
   int? get exitCode {

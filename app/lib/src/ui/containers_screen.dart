@@ -189,7 +189,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
       for (final u in unfinished)
         UnfinishedUpdateRow(
           update: u,
-          onFinish: readOnly || running ? null : () => _resume(u, undo: false),
+          onFinish: readOnly || running || !u.canFinish ? null : () => _resume(u, undo: false),
           onUndo: readOnly || running ? null : () => _resume(u, undo: true),
         ),
       Expanded(

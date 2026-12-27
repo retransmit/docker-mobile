@@ -27,16 +27,19 @@ List<DockerContainer> stackTargets(List<DockerContainer> stack, StackAction acti
     ];
 
 /// The containers in the order to act on, those of one inner list together:
-/// what others depend on is started first and stopped last.
+/// what others depend on is started first and stopped last. A restart goes in
+/// the order of a start: a container in the network of another one has to
+/// come after it.
 List<List<DockerContainer>> stackSteps(List<DockerContainer> stack, StackAction action) {
   if (stack.isEmpty) return const [];
-  if (action == StackAction.restart) return [stack];
   String serviceOf(DockerContainer c) => c.labels['com.docker.compose.service'] ?? '';
   final needs = <String, Set<String>>{};
   for (final c in stack) {
     (needs[serviceOf(c)] ??= {}).addAll([
       // "db:service_started:false,cache:service_healthy:true"
       for (final part in (c.labels['com.docker.compose.depends_on'] ?? '').split(',')) part.split(':').first.trim(),
+      for (final other in stack)
+        if (c.networkNames.contains('container:${other.id}')) serviceOf(other),
     ]);
   }
   final steps = <List<DockerContainer>>[];

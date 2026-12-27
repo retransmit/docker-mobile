@@ -1,5 +1,6 @@
 // Updates of real containers on a real Docker daemon, through an agent. Not
 // part of `flutter test`; see `update.sh` next to this file.
+// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 import 'dart:io';
 
 import 'package:docker_mobile/src/api/docker_api_client.dart';
@@ -94,7 +95,7 @@ Future<String> container({List<String> extra = const []}) async {
   await docker(['network', 'create', 'dma-e2e-back'], fails: true);
   await tag('one');
   final id = await docker([
-    'create', '--name', _name, '--restart', 'unless-stopped', '-p', '127.0.0.1:18476:80', '-e', 'MINE=1', '--memory', '64m',
+    'create', '--name', _name, '--restart', 'always', '--mac-address', '02:42:0a:e7:4d:63', '-p', '127.0.0.1:18476:80', '-e', 'MINE=1', '--memory', '64m',
     '--network', 'dma-e2e-front', '--ip', '10.231.77.9', '--network-alias', 'shop',
     '-v', '/anon', '--mount', 'type=volume,dst=/anon2', '-v', 'dma-e2e-named:/named', '--tmpfs', '/scratch', '--stop-timeout', '3',
     ...extra, _app, //
@@ -118,7 +119,8 @@ Future<void> expectWhole(String version) async {
   expect(networks, allOf(contains('dma-e2e-back'), contains('dma-e2e-front'), contains('shop'), contains('back')));
   expect(await get('{{(index .NetworkSettings.Networks "dma-e2e-front").IPAddress}}'), '10.231.77.9');
   expect(await get('{{.HostConfig.PortBindings}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}} {{.Config.StopTimeout}}'),
-      'map[80/tcp:[{127.0.0.1 18476}]] 67108864 unless-stopped 3');
+      'map[80/tcp:[{127.0.0.1 18476}]] 67108864 always 3');
+  expect(await get('{{(index .NetworkSettings.Networks "dma-e2e-front").MacAddress}}'), '02:42:0a:e7:4d:63');
   final env = await get('{{.Config.Env}}');
   expect(env, allOf(contains('MINE=1'), contains('VERSION=$version'), contains('ONLY_$version=yes')));
   expect(await docker(['ps', '-a', '--filter', 'name=$_name', '--format', '{{.Names}}']), _name, reason: 'one container is left');

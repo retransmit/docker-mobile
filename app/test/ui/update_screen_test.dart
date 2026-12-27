@@ -66,7 +66,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Update'));
     await _wait(tester, 5);
     await tester.pumpAndSettle();
-    expect(find.text('web runs the new image'), findsOneWidget);
+    expect(find.text('web has the new image'), findsOneWidget);
     expect(d.named('web')!['Image'], d.v2);
     expect(awake, [true, false]);
     await tester.tap(find.text('Remove the old image'));
@@ -136,7 +136,7 @@ void main() {
     await tester.tap(find.text('Keep it'));
     await _wait(tester, 4);
     await tester.pumpAndSettle();
-    expect(find.text('web runs the new image'), findsOneWidget);
+    expect(find.text('web has the new image'), findsOneWidget);
   });
 
   testWidgets('cannot be updated here: the reason', (tester) async {

@@ -44,7 +44,14 @@ void main() {
       expect(names(stackSteps(app, StackAction.start)), [['db'], ['cache'], ['web']]);
       expect(names(stackSteps(app, StackAction.stop)), [['web'], ['cache'], ['db']]);
     });
-    test('restarts all at once', () => expect(stackSteps(app, StackAction.restart), hasLength(1)));
+    test('restarts like it starts: a VPN before those in its network', () {
+      expect(names(stackSteps(app, StackAction.restart)), [['db'], ['cache'], ['web']]);
+    });
+    test('one in the network of another comes after it, also without depends_on', () {
+      final guest = DockerContainer(id: 'g', names: const ['/g'], image: 'x', state: 'running', status: 'Up',
+          labels: const {'com.docker.compose.service': 'g'}, networkNames: const {'container:vpn'});
+      expect(names(stackSteps([guest, c('vpn')], StackAction.restart)), [['vpn'], ['g']]);
+    });
     test('ignores what is not there, and nonsense', () {
       expect(names(stackSteps([c('a', needs: 'gone:x:y,,:'), c('b')], StackAction.start)), [['a', 'b']]);
     });
