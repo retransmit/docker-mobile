@@ -194,3 +194,5 @@ jobs:
         run: docker build -q -f agent/Dockerfile -t docker-mobile-agent:e2e .
       - name: The app against it
         run: app/e2e/run.sh docker-mobile-agent:e2e
+      - name: Updating containers
+        run: app/e2e/update.sh docker-mobile-agent:e2e

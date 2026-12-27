@@ -78,7 +78,8 @@ cd agent && go test ./...
 cd app && flutter test
 ```
 `app/e2e/run.sh IMAGE` runs the app's own code against an agent image in front of
-the Docker of the machine it runs on.
+the Docker of the machine it runs on. `app/e2e/update.sh IMAGE` does the same for
+updating containers.
 
 The image, the Compose files and the release archives have tests of their own
 in `agent/scripts`, which need Linux and Docker:
