@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/models/docker_container.dart';
 import '../../state/container_actions.dart';
 import '../../state/container_view.dart';
+import '../../state/update_check.dart';
 import '../../theme/app_theme.dart';
 import 'resource_widgets.dart';
 
@@ -91,6 +92,7 @@ class ContainerRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = container;
     final doing = ref.watch(containerActionsProvider.select((all) => all[c.id]?.last));
+    final update = ref.watch(updateMarksProvider.select((m) => m.updates.contains(c.id)));
     final small = Theme.of(context).textTheme.bodySmall;
     final colors = StatusColors.of(context);
     final up = c.state == 'running';
@@ -130,6 +132,7 @@ class ContainerRow extends ConsumerWidget {
                   Wrap(spacing: 12, children: [
                     Text(c.status, style: small),
                     if (ports.isNotEmpty) MonoText(ports, style: small),
+                    if (update) const MetaChip('update', icon: Icons.upgrade),
                   ]),
                 ],
               ),

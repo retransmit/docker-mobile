@@ -2,7 +2,7 @@ import '../api/models/container_detail.dart' show PortMapping;
 import '../api/models/docker_container.dart';
 
 /// What the chips above the container list choose from.
-enum ContainerFilter { all, running, stopped, problems }
+enum ContainerFilter { all, running, stopped, problems, updates }
 
 /// Up in some form. Everything else, also a state Docker adds later, counts
 /// as stopped.
@@ -58,11 +58,12 @@ class ContainerView {
   const ContainerView(this.entries, this.counts);
 }
 
-bool _passes(DockerContainer c, ContainerFilter filter) => switch (filter) {
+bool _passes(DockerContainer c, ContainerFilter filter, Set<String> updates) => switch (filter) {
       ContainerFilter.all => true,
       ContainerFilter.running => isRunning(c),
       ContainerFilter.stopped => !isRunning(c),
       ContainerFilter.problems => isProblem(c),
+      ContainerFilter.updates => updates.contains(c.id),
     };
 
 int _byName(DockerContainer a, DockerContainer b) {
@@ -72,8 +73,9 @@ int _byName(DockerContainer a, DockerContainer b) {
 
 /// Puts what needs attention first, then everything else by name, with the
 /// containers of a Compose stack together when there are two or more.
+/// [updates] are the ids of those there is a newer image for.
 ContainerView buildContainerView(List<DockerContainer> all,
-    {String search = '', ContainerFilter filter = ContainerFilter.all, Set<String> folded = const {}}) {
+    {String search = '', ContainerFilter filter = ContainerFilter.all, Set<String> folded = const {}, Set<String> updates = const {}}) {
   final stacks = <String, List<DockerContainer>>{};
   for (final c in all) {
     if (c.stack case final stack?) (stacks[stack] ??= []).add(c);
@@ -87,7 +89,7 @@ ContainerView buildContainerView(List<DockerContainer> all,
           .where((c) => [c.name, c.image, c.stack ?? ''].any((text) => text.toLowerCase().contains(needle)))
           .toList();
   final narrowed = needle.isNotEmpty || filter != ContainerFilter.all;
-  final visible = found.where((c) => _passes(c, filter)).toList()..sort(_byName);
+  final visible = found.where((c) => _passes(c, filter, updates)).toList()..sort(_byName);
 
   final attention = visible.where(isProblem).toList();
   final members = <String, List<DockerContainer>>{};
@@ -131,6 +133,6 @@ ContainerView buildContainerView(List<DockerContainer> all,
       for (final c in attention) ContainerItem(c),
       for (final i in order) ...places[i].$2,
     ],
-    {for (final f in ContainerFilter.values) f: found.where((c) => _passes(c, f)).length},
+    {for (final f in ContainerFilter.values) f: found.where((c) => _passes(c, f, updates)).length},
   );
 }

@@ -1,0 +1,250 @@
+{
+ "Id": "1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701",
+ "Created": "2026-12-27T16:56:07.517038031Z",
+ "Path": "sh",
+ "Args": [
+  "-c",
+  "sleep 1000"
+ ],
+ "State": {
+  "Status": "running",
+  "Running": true,
+  "Paused": false,
+  "Restarting": false,
+  "OOMKilled": false,
+  "Dead": false,
+  "Pid": 1303,
+  "ExitCode": 0,
+  "Error": "",
+  "StartedAt": "2026-12-27T16:56:07.528647969Z",
+  "FinishedAt": "0001-01-01T00:00:00Z",
+  "Health": {
+   "Status": "healthy",
+   "FailingStreak": 0,
+   "Log": [
+    {
+     "Start": "2026-12-27T16:56:25.95775585Z",
+     "End": "2026-12-27T16:56:25.97729165Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:26.978176205Z",
+     "End": "2026-12-27T16:56:26.9974256Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:27.998467483Z",
+     "End": "2026-12-27T16:56:28.018326625Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:29.019385088Z",
+     "End": "2026-12-27T16:56:29.038315715Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:30.039023966Z",
+     "End": "2026-12-27T16:56:30.057716199Z",
+     "ExitCode": 0,
+     "Output": ""
+    }
+   ]
+  }
+ },
+ "Image": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+ "ResolvConfPath": "/tmp/dmdocker/data/containers/1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701/resolv.conf",
+ "HostnamePath": "/tmp/dmdocker/data/containers/1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701/hostname",
+ "HostsPath": "/tmp/dmdocker/data/containers/1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701/hosts",
+ "LogPath": "/tmp/dmdocker/data/containers/1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701/1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701-json.log",
+ "Name": "/hostnet",
+ "RestartCount": 0,
+ "Driver": "overlayfs",
+ "Platform": "linux",
+ "MountLabel": "",
+ "ProcessLabel": "",
+ "AppArmorProfile": "",
+ "ExecIDs": null,
+ "HostConfig": {
+  "Binds": null,
+  "ContainerIDFile": "",
+  "LogConfig": {
+   "Type": "json-file",
+   "Config": {}
+  },
+  "NetworkMode": "host",
+  "PortBindings": {},
+  "RestartPolicy": {
+   "Name": "no",
+   "MaximumRetryCount": 0
+  },
+  "AutoRemove": false,
+  "VolumeDriver": "",
+  "VolumesFrom": null,
+  "ConsoleSize": [
+   0,
+   0
+  ],
+  "CapAdd": null,
+  "CapDrop": null,
+  "CgroupnsMode": "private",
+  "Dns": null,
+  "DnsOptions": [],
+  "DnsSearch": [],
+  "ExtraHosts": null,
+  "GroupAdd": null,
+  "IpcMode": "private",
+  "Cgroup": "",
+  "Links": null,
+  "OomScoreAdj": 0,
+  "PidMode": "",
+  "Privileged": false,
+  "PublishAllPorts": false,
+  "ReadonlyRootfs": false,
+  "SecurityOpt": null,
+  "UTSMode": "",
+  "UsernsMode": "",
+  "ShmSize": 67108864,
+  "Runtime": "runc",
+  "Isolation": "",
+  "CpuShares": 0,
+  "Memory": 0,
+  "NanoCpus": 0,
+  "CgroupParent": "",
+  "BlkioWeight": 0,
+  "BlkioWeightDevice": [],
+  "BlkioDeviceReadBps": [],
+  "BlkioDeviceWriteBps": [],
+  "BlkioDeviceReadIOps": [],
+  "BlkioDeviceWriteIOps": [],
+  "CpuPeriod": 0,
+  "CpuQuota": 0,
+  "CpuRealtimePeriod": 0,
+  "CpuRealtimeRuntime": 0,
+  "CpusetCpus": "",
+  "CpusetMems": "",
+  "Devices": [],
+  "DeviceCgroupRules": null,
+  "DeviceRequests": null,
+  "MemoryReservation": 0,
+  "MemorySwap": 0,
+  "MemorySwappiness": null,
+  "OomKillDisable": null,
+  "PidsLimit": null,
+  "Ulimits": null,
+  "CpuCount": 0,
+  "CpuPercent": 0,
+  "IOMaximumIOps": 0,
+  "IOMaximumBandwidth": 0,
+  "MaskedPaths": [
+   "/proc/acpi",
+   "/proc/asound",
+   "/proc/interrupts",
+   "/proc/kcore",
+   "/proc/keys",
+   "/proc/latency_stats",
+   "/proc/sched_debug",
+   "/proc/scsi",
+   "/proc/timer_list",
+   "/proc/timer_stats",
+   "/sys/devices/virtual/powercap",
+   "/sys/firmware"
+  ],
+  "ReadonlyPaths": [
+   "/proc/bus",
+   "/proc/fs",
+   "/proc/irq",
+   "/proc/sys",
+   "/proc/sysrq-trigger"
+  ]
+ },
+ "GraphDriver": {
+  "Data": null,
+  "Name": "overlayfs"
+ },
+ "Mounts": [
+  {
+   "Type": "volume",
+   "Name": "c0628391238f97d180c05bc761e5c824726c540ed55f44a715644665491c2095",
+   "Source": "/tmp/dmdocker/data/volumes/c0628391238f97d180c05bc761e5c824726c540ed55f44a715644665491c2095/_data",
+   "Destination": "/data",
+   "Driver": "local",
+   "Mode": "",
+   "RW": true,
+   "Propagation": ""
+  }
+ ],
+ "Config": {
+  "Hostname": "daemon",
+  "Domainname": "",
+  "User": "",
+  "AttachStdin": false,
+  "AttachStdout": false,
+  "AttachStderr": false,
+  "ExposedPorts": {
+   "80/tcp": {},
+   "81/tcp": {}
+  },
+  "Tty": false,
+  "OpenStdin": false,
+  "StdinOnce": false,
+  "Env": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "FROM_IMAGE=v1",
+   "SHARED=same",
+   "ONLY_1=yes"
+  ],
+  "Cmd": [
+   "sleep 1000"
+  ],
+  "Healthcheck": {
+   "Test": [
+    "CMD-SHELL",
+    "test ! -e /tmp/sick"
+   ],
+   "Interval": 1000000000,
+   "Retries": 2
+  },
+  "Image": "localhost:5000/app:latest",
+  "Volumes": {
+   "/data": {}
+  },
+  "WorkingDir": "/srv",
+  "Entrypoint": [
+   "sh",
+   "-c"
+  ],
+  "Labels": {
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "StopSignal": "SIGTERM"
+ },
+ "NetworkSettings": {
+  "SandboxID": "f44c8cf733ca7e8999fd778af652225507824e75e10b8bf640c3f3bb5398e71f",
+  "SandboxKey": "/tmp/dmd-exec/netns/default",
+  "Ports": {},
+  "Networks": {
+   "host": {
+    "IPAMConfig": null,
+    "Links": null,
+    "Aliases": null,
+    "DriverOpts": null,
+    "GwPriority": 0,
+    "NetworkID": "91b196e170e11d4a5c571c7704c93b5361606263638da61833b96888f92d87f6",
+    "EndpointID": "3a9ed0a34e5ee54522f6802d7693d0e7758d4efc38427105f1ca4260ff21443f",
+    "Gateway": "",
+    "IPAddress": "",
+    "MacAddress": "",
+    "IPPrefixLen": 0,
+    "IPv6Gateway": "",
+    "GlobalIPv6Address": "",
+    "GlobalIPv6PrefixLen": 0,
+    "DNSNames": null
+   }
+  }
+ }
+}

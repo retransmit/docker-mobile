@@ -1,0 +1,437 @@
+[
+ {
+  "Id": "21744005314cad4f599006ee1f91cdb46bf8c68ef65e2055205f4680db6dce06",
+  "Names": [
+   "/plain"
+  ],
+  "Image": "localhost:5000/app:latest",
+  "ImageID": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+  "Command": "sleep 1000",
+  "Created": 1798390590,
+  "Ports": [
+   {
+    "IP": "",
+    "PrivatePort": 80,
+    "Type": "tcp"
+   },
+   {
+    "IP": "",
+    "PrivatePort": 81,
+    "Type": "tcp"
+   }
+  ],
+  "Labels": {
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "State": "running",
+  "Status": "Up Less than a second (health: starting)",
+  "HostConfig": {
+   "NetworkMode": "bridge"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "IPAMConfig": null,
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "3eda8ffc4a40188877c82b47eaf8b433923ddc6e94a12747c23a62c0f20332c1",
+     "EndpointID": "9c9385775514adfe1f8cc857de99ecf8d3d5478e25b7ae49f6a70cc5f6979bf5",
+     "Gateway": "172.17.0.1",
+     "IPAddress": "172.17.0.4",
+     "MacAddress": "ea:70:9d:5f:6e:ec",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "dae252b7f9c006606c9eff74c8341884fb98fe31544c19eebca7196337a89310",
+    "Source": "",
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ },
+ {
+  "Id": "496b1f720335d36554cc8dc635728098b228d552bf718161a775867ecfd0b102",
+  "Names": [
+   "/dbx",
+   "/plain/db"
+  ],
+  "Image": "localhost:5000/app:latest",
+  "ImageID": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+  "Command": "sh -c 'trap 'exit 0' TERM; echo version 1; httpd -f -p 80 & while true; do sleep 0.2; done'",
+  "Created": 1798390590,
+  "Ports": [
+   {
+    "IP": "",
+    "PrivatePort": 80,
+    "Type": "tcp"
+   },
+   {
+    "IP": "",
+    "PrivatePort": 81,
+    "Type": "tcp"
+   }
+  ],
+  "Labels": {
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "State": "running",
+  "Status": "Up Less than a second (health: starting)",
+  "HostConfig": {
+   "NetworkMode": "bridge"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "IPAMConfig": null,
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "3eda8ffc4a40188877c82b47eaf8b433923ddc6e94a12747c23a62c0f20332c1",
+     "EndpointID": "dad7f7c18933306c654b6fa39c00d37ff71f8f37f4360cd6dcb8d9fa83b9ae56",
+     "Gateway": "172.17.0.1",
+     "IPAddress": "172.17.0.3",
+     "MacAddress": "96:50:e1:71:14:aa",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "69494797ec7ec2b6589c0354ed9ff615786b5148dc8b3c192a4eb29752d77213",
+    "Source": "",
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ },
+ {
+  "Id": "1b1db9b87614937a1d8b099338f6789e5208e78f6e26e39cb39e00fa6d42a701",
+  "Names": [
+   "/hostnet"
+  ],
+  "Image": "localhost:5000/app:latest",
+  "ImageID": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+  "Command": "sh -c 'sleep 1000'",
+  "Created": 1798390567,
+  "Ports": [],
+  "Labels": {
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "State": "running",
+  "Status": "Up 23 seconds (healthy)",
+  "HostConfig": {
+   "NetworkMode": "host"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "host": {
+     "IPAMConfig": null,
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "91b196e170e11d4a5c571c7704c93b5361606263638da61833b96888f92d87f6",
+     "EndpointID": "3a9ed0a34e5ee54522f6802d7693d0e7758d4efc38427105f1ca4260ff21443f",
+     "Gateway": "",
+     "IPAddress": "",
+     "MacAddress": "",
+     "IPPrefixLen": 0,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "c0628391238f97d180c05bc761e5c824726c540ed55f44a715644665491c2095",
+    "Source": "",
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ },
+ {
+  "Id": "98fde2f5f8d79d1b8882a961bcd1b1dac3030b2b919526566fbe8727ba4b962a",
+  "Names": [
+   "/shop-side-1"
+  ],
+  "Image": "localhost:5000/app",
+  "ImageID": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+  "Command": "sleep 1000",
+  "Created": 1798390566,
+  "Ports": [],
+  "Labels": {
+   "com.docker.compose.config-hash": "5d5dc1495c4f8c07cdfc9f64ea498499f3913ddfcfc0b056e1f62fc7e9583231",
+   "com.docker.compose.container-number": "1",
+   "com.docker.compose.depends_on": "web:service_started:true",
+   "com.docker.compose.image": "sha256:c42eb18cc50e9015b304f6fa0316f06412187ec5e8448c0f23235dde5a38a6be",
+   "com.docker.compose.oneoff": "False",
+   "com.docker.compose.project": "shop",
+   "com.docker.compose.project.config_files": "/tmp/upd/compose.yaml",
+   "com.docker.compose.project.working_dir": "/tmp/upd",
+   "com.docker.compose.service": "side",
+   "com.docker.compose.version": "5.6.0",
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "State": "running",
+  "Status": "Up 23 seconds (healthy)",
+  "HostConfig": {
+   "NetworkMode": "container:974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1"
+  },
+  "NetworkSettings": {
+   "Networks": {}
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "91f72157327f1f6931b1717c05e08c34020acf55652380242f68e21a3ec50f1a",
+    "Source": "",
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ },
+ {
+  "Id": "974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1",
+  "Names": [
+   "/web"
+  ],
+  "Image": "localhost:5000/app",
+  "ImageID": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+  "Command": "sh -c 'trap 'exit 0' TERM; echo version 1; httpd -f -p 80 & while true; do sleep 0.2; done'",
+  "Created": 1798390566,
+  "Ports": [
+   {
+    "IP": "127.0.0.1",
+    "PrivatePort": 80,
+    "PublicPort": 18081,
+    "Type": "tcp"
+   },
+   {
+    "IP": "",
+    "PrivatePort": 81,
+    "Type": "tcp"
+   },
+   {
+    "IP": "0.0.0.0",
+    "PrivatePort": 81,
+    "PublicPort": 18082,
+    "Type": "udp"
+   },
+   {
+    "IP": "::",
+    "PrivatePort": 81,
+    "PublicPort": 18082,
+    "Type": "udp"
+   }
+  ],
+  "Labels": {
+   "com.docker.compose.config-hash": "efc1cf27e0d58df1364df5dbd56059b5a9d4f0a15d18482301421cab6481824d",
+   "com.docker.compose.container-number": "1",
+   "com.docker.compose.depends_on": "",
+   "com.docker.compose.image": "sha256:c42eb18cc50e9015b304f6fa0316f06412187ec5e8448c0f23235dde5a38a6be",
+   "com.docker.compose.oneoff": "False",
+   "com.docker.compose.project": "shop",
+   "com.docker.compose.project.config_files": "/tmp/upd/compose.yaml",
+   "com.docker.compose.project.working_dir": "/tmp/upd",
+   "com.docker.compose.service": "web",
+   "com.docker.compose.version": "5.6.0",
+   "mine": "yes",
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "State": "running",
+  "Status": "Up 24 seconds (healthy)",
+  "HostConfig": {
+   "NetworkMode": "shop_back"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "shop_back": {
+     "IPAMConfig": null,
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "2d45bb45b32792c09de97ffc95ac3f9c9b380c304f63996b3af85b41bc32162b",
+     "EndpointID": "aea78f698f869bb3cf15f009dc1e310eb3a02eae52aaf14f115689707a7b8fd4",
+     "Gateway": "172.18.0.1",
+     "IPAddress": "172.18.0.2",
+     "MacAddress": "76:3a:90:aa:c6:45",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    },
+    "shop_front": {
+     "IPAMConfig": {
+      "IPv4Address": "10.99.1.9"
+     },
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "d873cf9e34b40c0ee23aa0bc1d98fb7ad21490262ba8de676db204c386f12453",
+     "EndpointID": "a4468537eaf06b02ab56b07ec6116f417ad02071ad734ae85e28f34d63cf5966",
+     "Gateway": "10.99.1.1",
+     "IPAddress": "10.99.1.9",
+     "MacAddress": "0e:08:e6:2e:de:83",
+     "IPPrefixLen": 24,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "021e4b5df4211f885db3d90427861f63a6c7e75fb34e6fb3dc68e860796614f8",
+    "Source": "/tmp/dmdocker/data/volumes/021e4b5df4211f885db3d90427861f63a6c7e75fb34e6fb3dc68e860796614f8/_data",
+    "Destination": "/anon",
+    "Driver": "local",
+    "Mode": "z",
+    "RW": true,
+    "Propagation": ""
+   },
+   {
+    "Type": "volume",
+    "Name": "3f942afb5a9217570dab6993d5df28da453b3d3886faa84fc75b66c18ba09b87",
+    "Source": "/tmp/dmdocker/data/volumes/3f942afb5a9217570dab6993d5df28da453b3d3886faa84fc75b66c18ba09b87/_data",
+    "Destination": "/anon-long",
+    "Driver": "local",
+    "Mode": "z",
+    "RW": true,
+    "Propagation": ""
+   },
+   {
+    "Type": "bind",
+    "Source": "/tmp/upd/bind",
+    "Destination": "/bind",
+    "Mode": "ro",
+    "RW": false,
+    "Propagation": "rprivate"
+   },
+   {
+    "Type": "volume",
+    "Name": "5f8b275fb0e848a38731620ce5eae154612d9c20eff01002267ee4606effa9a0",
+    "Source": "",
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   },
+   {
+    "Type": "volume",
+    "Name": "shop_named",
+    "Source": "/tmp/dmdocker/data/volumes/shop_named/_data",
+    "Destination": "/named",
+    "Driver": "local",
+    "Mode": "rw",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ },
+ {
+  "Id": "757515cfa6e3cda0bbf0887617374359fae5f6bd357e75c40e867b37299295f6",
+  "Names": [
+   "/registry"
+  ],
+  "Image": "registry:2",
+  "ImageID": "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+  "Command": "/entrypoint.sh /etc/docker/registry/config.yml",
+  "Created": 1798390558,
+  "Ports": [
+   {
+    "IP": "0.0.0.0",
+    "PrivatePort": 5000,
+    "PublicPort": 5000,
+    "Type": "tcp"
+   },
+   {
+    "IP": "::",
+    "PrivatePort": 5000,
+    "PublicPort": 5000,
+    "Type": "tcp"
+   }
+  ],
+  "Labels": {},
+  "State": "running",
+  "Status": "Up 32 seconds",
+  "HostConfig": {
+   "NetworkMode": "bridge"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "IPAMConfig": null,
+     "Links": null,
+     "Aliases": null,
+     "DriverOpts": null,
+     "GwPriority": 0,
+     "NetworkID": "3eda8ffc4a40188877c82b47eaf8b433923ddc6e94a12747c23a62c0f20332c1",
+     "EndpointID": "0a66e0258446552554fe1647c56c36650582621ffad1898be7723886cf3a9d36",
+     "Gateway": "172.17.0.1",
+     "IPAddress": "172.17.0.2",
+     "MacAddress": "7a:05:94:4e:10:96",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "DNSNames": null
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "6e1a1f90602c30a5d3d4cbb3e3e16e6a73e8e02ebc135bab429dcfba4e825473",
+    "Source": "",
+    "Destination": "/var/lib/registry",
+    "Driver": "local",
+    "Mode": "",
+    "RW": true,
+    "Propagation": ""
+   }
+  ]
+ }
+]

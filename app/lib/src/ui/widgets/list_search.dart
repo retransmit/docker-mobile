@@ -108,7 +108,9 @@ class FilterChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final chosen = enabled ? ref.watch(listQueryProvider(listKey).select((q) => q.filter)) : 0;
+    final filter = ref.watch(listQueryProvider(listKey).select((q) => q.filter));
+    // The chosen chip can be gone, or not usable for now.
+    final chosen = enabled && filter < labels.length ? filter : 0;
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: SingleChildScrollView(
