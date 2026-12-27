@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../api/models/log_line.dart';
-import '../api/stdcopy.dart';
 import '../session/session_state.dart';
 import '../state/logs_notifier.dart';
 import '../state/providers.dart';
+import 'widgets/log_line_view.dart';
 
 class LogsScreen extends ConsumerWidget {
   final String containerId;
@@ -125,7 +124,7 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
               child: ListView.builder(
                 controller: _scroll,
                 itemCount: lines.length,
-                itemBuilder: (context, i) => _LogLineView(
+                itemBuilder: (context, i) => LogLineView(
                   line: lines[i],
                   query: state.search,
                   showTimestamp: state.timestamps,
@@ -145,56 +144,6 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
           ),
       ],
     );
-  }
-}
-
-class _LogLineView extends StatelessWidget {
-  final LogLine line;
-  final String query;
-  final bool showTimestamp;
-  const _LogLineView({required this.line, required this.query, required this.showTimestamp});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final base = TextStyle(
-      fontFamily: 'monospace',
-      fontSize: 12,
-      color: line.source == LogStream.stderr ? scheme.error : scheme.onSurface,
-    );
-    final prefix = (showTimestamp && line.timestamp != null)
-        ? '${line.timestamp!.toLocal().toIso8601String()} '
-        : '';
-    final text = '$prefix${line.text}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
-      child: SelectableText.rich(
-        TextSpan(style: base, children: _highlightSpans(context, text, query, base)),
-      ),
-    );
-  }
-
-  List<TextSpan> _highlightSpans(BuildContext context, String text, String query, TextStyle base) {
-    if (query.isEmpty) return [TextSpan(text: text)];
-    final hl = base.copyWith(
-      backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
-      fontWeight: FontWeight.bold,
-    );
-    final spans = <TextSpan>[];
-    final lower = text.toLowerCase();
-    final q = query.toLowerCase();
-    var i = 0;
-    while (true) {
-      final idx = lower.indexOf(q, i);
-      if (idx < 0) {
-        spans.add(TextSpan(text: text.substring(i)));
-        break;
-      }
-      if (idx > i) spans.add(TextSpan(text: text.substring(i, idx)));
-      spans.add(TextSpan(text: text.substring(idx, idx + q.length), style: hl));
-      i = idx + q.length;
-    }
-    return spans;
   }
 }
 

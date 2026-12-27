@@ -589,4 +589,48 @@ void main() {
     expect(n.state.lines.single.timestamp, DateTime.utc(2026, 1, 2, 3, 4, 5, 123, 456));
     n.dispose();
   });
+
+  group('what the program wrote', () {
+    Future<LogsNotifier> shown(List<List<int>> chunks) async {
+      final n = LogsNotifier(() => DockerApiClient(chunksFake(chunks)), 'a', false);
+      await pumpEventQueue();
+      addTearDown(n.dispose);
+      return n;
+    }
+
+    test('characters and codes that are split between chunks arrive whole', () async {
+      final bytes = utf8.encode('${ts(1)} \u00e9 \u{1F433} \x1b[32mgreen\x1b[0m\n');
+      for (var cut = 1; cut < bytes.length; cut++) {
+        final n = await shown([frame(1, bytes.sublist(0, cut)), frame(1, bytes.sublist(cut))]);
+        expect(n.state.lines.single.text, '\u00e9 \u{1F433} green', reason: 'cut at $cut');
+        expect(n.state.lines.single.runs, hasLength(1), reason: 'cut at $cut');
+      }
+    });
+
+    test('a style goes on to the next line of its own stream only', () async {
+      final n = await shown([
+        frame(1, utf8.encode('${ts(1)} \x1b[32mone\n')),
+        frame(2, utf8.encode('${ts(2)} err\n')),
+        frame(1, utf8.encode('${ts(3)} two\x1b[0m\n${ts(4)} three\n')),
+      ]);
+      expect(n.state.lines.map((l) => l.runs.length), [1, 0, 1, 0]);
+    });
+
+    test('a new tail starts plain, and never uses a number twice', () async {
+      final n = await shown([frame(1, utf8.encode('${ts(1)} plain\n${ts(2)} \x1b[32mgreen\n'))]);
+      final first = n.state.lines.map((l) => l.seq).toSet();
+      expect(first, hasLength(2));
+      n.setTail(100);
+      await pumpEventQueue();
+      expect(n.state.lines.map((l) => l.text), ['plain', 'green']);
+      expect(n.state.lines.first.runs, isEmpty);
+      expect(first.intersection(n.state.lines.map((l) => l.seq).toSet()), isEmpty);
+    });
+
+    test('a terminal\'s line ends and progress bars', () async {
+      final n = await shown([frame(1, utf8.encode('${ts(1)} line\r\n${ts(2)} 10%\r50%\r100%\n'))]);
+      expect(n.state.lines.map((l) => l.text), ['line', '100%']);
+      expect(n.snapshot(), 'line\n100%');
+    });
+  });
 }

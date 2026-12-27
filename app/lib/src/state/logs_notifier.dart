@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/ansi.dart';
 import '../api/docker_api_client.dart';
 import '../api/models/log_line.dart';
 import '../api/stdcopy.dart';
@@ -68,7 +70,14 @@ class LogsNotifier extends StateNotifier<LogsState> {
   final String _id;
   final bool _tty;
   late final StreamSupervisor<LogChunk> _supervisor;
-  final Map<LogStream, String> _partial = {};
+
+  /// The bytes after the last line end of each stream. Bytes, not text: a
+  /// chunk can end in the middle of a character.
+  final Map<LogStream, BytesBuilder> _partial = {};
+
+  /// The colours each stream has switched on.
+  final Map<LogStream, AnsiParser> _styles = {};
+  int _seq = 0;
   final List<LogLine> _buf = <LogLine>[];
 
   /// Epoch nanoseconds of the newest line received; the resume point.
@@ -119,10 +128,15 @@ class LogsNotifier extends StateNotifier<LogsState> {
   }
 
   void _onChunk(LogChunk chunk) {
-    final text = utf8.decode(chunk.bytes, allowMalformed: true);
-    final combined = (_partial[chunk.source] ?? '') + text;
-    final parts = combined.split('\n');
-    _partial[chunk.source] = parts.removeLast(); // trailing partial line
+    final partial = _partial[chunk.source] ??= BytesBuilder();
+    final end = chunk.bytes.lastIndexOf(0x0a);
+    if (end < 0) {
+      partial.add(chunk.bytes);
+      return;
+    }
+    partial.add(chunk.bytes.sublist(0, end));
+    final parts = utf8.decode(partial.takeBytes(), allowMalformed: true).split('\n');
+    partial.add(chunk.bytes.sublist(end + 1));
     var added = false;
     for (final p in parts) {
       final line = _toLine(chunk.source, p);
@@ -161,15 +175,17 @@ class LogsNotifier extends StateNotifier<LogsState> {
         } else if (nanos == cursor) {
           _atCursor++;
         }
-        return LogLine(
-          source: source,
-          text: raw.substring(space + 1),
-          timestamp: DateTime.fromMicrosecondsSinceEpoch(nanos ~/ 1000, isUtc: true),
-          rawTimestamp: rawTs,
-        );
+        return _line(source, raw.substring(space + 1),
+            timestamp: DateTime.fromMicrosecondsSinceEpoch(nanos ~/ 1000, isUtc: true), rawTimestamp: rawTs);
       }
     }
-    return LogLine(source: source, text: raw);
+    return _line(source, raw);
+  }
+
+  LogLine _line(LogStream source, String raw, {DateTime? timestamp, String? rawTimestamp}) {
+    final (:text, :runs) = (_styles[source] ??= AnsiParser()).line(raw);
+    return LogLine(
+        seq: _seq++, source: source, text: text, runs: runs, timestamp: timestamp, rawTimestamp: rawTimestamp);
   }
 
   void _onStatus(SupervisorStatus s, DockerError? error) {
@@ -243,6 +259,7 @@ class LogsNotifier extends StateNotifier<LogsState> {
     _floor = null;
     _repeats = 0;
     _buf.clear();
+    _styles.clear();
     state = state.copyWith(tail: value, clearTail: value == null, lines: _buf);
     if (_live) {
       _supervisor.retry();
