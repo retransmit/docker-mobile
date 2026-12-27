@@ -1,0 +1,125 @@
+import 'package:flutter/material.dart';
+
+import '../../api/models/docker_container.dart';
+import '../../state/container_view.dart';
+import '../../theme/app_theme.dart';
+import 'resource_widgets.dart';
+
+/// The line above the containers that need attention.
+class AttentionHeaderRow extends StatelessWidget {
+  final int count;
+  const AttentionHeaderRow({super.key, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = StatusColors.of(context).danger;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(children: [
+        Icon(Icons.warning_amber_rounded, size: 20, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('Needs attention ($count)',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(color: color, fontWeight: FontWeight.w600)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The line above the containers of a Compose stack; touching it folds them.
+class StackHeaderRow extends StatelessWidget {
+  final StackHeader header;
+  final VoidCallback onTap;
+  const StackHeaderRow({super.key, required this.header, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final problems = switch (header.problems) {
+      0 => '',
+      1 => ', 1 needs attention',
+      final n => ', $n need attention',
+    };
+    return Semantics(
+      button: true,
+      expanded: !header.folded,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Row(children: [
+            Icon(Icons.layers_outlined, size: 20, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(header.name, style: text.titleMedium),
+                Text('${header.running} of ${header.total} running$problems',
+                    style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+              ]),
+            ),
+            Icon(header.folded ? Icons.expand_more : Icons.expand_less, color: scheme.onSurfaceVariant),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// One container in the list.
+class ContainerRow extends StatelessWidget {
+  final DockerContainer container;
+  final bool inStack;
+  final VoidCallback onTap;
+  const ContainerRow({super.key, required this.container, this.inStack = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = container;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final colors = StatusColors.of(context);
+    final up = c.state == 'running';
+    final color = isProblem(c)
+        ? colors.danger
+        : up && c.health == ContainerHealth.starting || c.state == 'paused'
+            ? colors.paused
+            : up
+                ? colors.running
+                : colors.stopped;
+    final label = !up
+        ? c.state
+        : switch (c.health) {
+            ContainerHealth.unhealthy => 'unhealthy',
+            ContainerHealth.starting => 'starting',
+            _ => c.state,
+          };
+    final ports = portText(c.ports);
+    return Padding(
+      padding: EdgeInsets.only(left: inStack ? 16 : 0),
+      child: Card(
+        child: ListTile(
+          isThreeLine: true,
+          leading: LeadingAvatar(
+            icon: up ? Icons.play_arrow_rounded : Icons.stop_rounded,
+            background: color.withValues(alpha: 0.18),
+            foreground: color,
+          ),
+          title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MonoText(c.image, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+              Wrap(spacing: 12, children: [
+                Text(c.status, style: small),
+                if (ports.isNotEmpty) MonoText(ports, style: small),
+              ]),
+            ],
+          ),
+          trailing: StatusPill(label: label, color: color),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}
