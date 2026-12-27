@@ -1,0 +1,240 @@
+{
+ "Id": "98fde2f5f8d79d1b8882a961bcd1b1dac3030b2b919526566fbe8727ba4b962a",
+ "Created": "2026-12-27T16:56:06.710274021Z",
+ "Path": "sleep",
+ "Args": [
+  "1000"
+ ],
+ "State": {
+  "Status": "running",
+  "Running": true,
+  "Paused": false,
+  "Restarting": false,
+  "OOMKilled": false,
+  "Dead": false,
+  "Pid": 1231,
+  "ExitCode": 0,
+  "Error": "",
+  "StartedAt": "2026-12-27T16:56:07.055972704Z",
+  "FinishedAt": "0001-01-01T00:00:00Z",
+  "Health": {
+   "Status": "healthy",
+   "FailingStreak": 0,
+   "Log": [
+    {
+     "Start": "2026-12-27T16:56:26.494015106Z",
+     "End": "2026-12-27T16:56:26.512462596Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:27.512769977Z",
+     "End": "2026-12-27T16:56:27.532092299Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:28.533179267Z",
+     "End": "2026-12-27T16:56:28.551727697Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:29.552770324Z",
+     "End": "2026-12-27T16:56:29.573490064Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:30.574389052Z",
+     "End": "2026-12-27T16:56:30.595105606Z",
+     "ExitCode": 0,
+     "Output": ""
+    }
+   ]
+  }
+ },
+ "Image": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+ "ResolvConfPath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/resolv.conf",
+ "HostnamePath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/hostname",
+ "HostsPath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/hosts",
+ "LogPath": "/tmp/dmdocker/data/containers/98fde2f5f8d79d1b8882a961bcd1b1dac3030b2b919526566fbe8727ba4b962a/98fde2f5f8d79d1b8882a961bcd1b1dac3030b2b919526566fbe8727ba4b962a-json.log",
+ "Name": "/shop-side-1",
+ "RestartCount": 0,
+ "Driver": "overlayfs",
+ "Platform": "linux",
+ "MountLabel": "",
+ "ProcessLabel": "",
+ "AppArmorProfile": "",
+ "ExecIDs": null,
+ "HostConfig": {
+  "Binds": null,
+  "ContainerIDFile": "",
+  "LogConfig": {
+   "Type": "json-file",
+   "Config": {}
+  },
+  "NetworkMode": "container:974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1",
+  "PortBindings": {},
+  "RestartPolicy": {
+   "Name": "no",
+   "MaximumRetryCount": 0
+  },
+  "AutoRemove": false,
+  "VolumeDriver": "",
+  "VolumesFrom": null,
+  "ConsoleSize": [
+   0,
+   0
+  ],
+  "CapAdd": null,
+  "CapDrop": null,
+  "CgroupnsMode": "private",
+  "Dns": null,
+  "DnsOptions": null,
+  "DnsSearch": null,
+  "ExtraHosts": [],
+  "GroupAdd": null,
+  "IpcMode": "private",
+  "Cgroup": "",
+  "Links": null,
+  "OomScoreAdj": 0,
+  "PidMode": "",
+  "Privileged": false,
+  "PublishAllPorts": false,
+  "ReadonlyRootfs": false,
+  "SecurityOpt": null,
+  "UTSMode": "",
+  "UsernsMode": "",
+  "ShmSize": 67108864,
+  "Runtime": "runc",
+  "Isolation": "",
+  "CpuShares": 0,
+  "Memory": 0,
+  "NanoCpus": 0,
+  "CgroupParent": "",
+  "BlkioWeight": 0,
+  "BlkioWeightDevice": null,
+  "BlkioDeviceReadBps": null,
+  "BlkioDeviceWriteBps": null,
+  "BlkioDeviceReadIOps": null,
+  "BlkioDeviceWriteIOps": null,
+  "CpuPeriod": 0,
+  "CpuQuota": 0,
+  "CpuRealtimePeriod": 0,
+  "CpuRealtimeRuntime": 0,
+  "CpusetCpus": "",
+  "CpusetMems": "",
+  "Devices": null,
+  "DeviceCgroupRules": null,
+  "DeviceRequests": null,
+  "MemoryReservation": 0,
+  "MemorySwap": 0,
+  "MemorySwappiness": null,
+  "OomKillDisable": null,
+  "PidsLimit": null,
+  "Ulimits": null,
+  "CpuCount": 0,
+  "CpuPercent": 0,
+  "IOMaximumIOps": 0,
+  "IOMaximumBandwidth": 0,
+  "MaskedPaths": [
+   "/proc/acpi",
+   "/proc/asound",
+   "/proc/interrupts",
+   "/proc/kcore",
+   "/proc/keys",
+   "/proc/latency_stats",
+   "/proc/sched_debug",
+   "/proc/scsi",
+   "/proc/timer_list",
+   "/proc/timer_stats",
+   "/sys/devices/virtual/powercap",
+   "/sys/firmware"
+  ],
+  "ReadonlyPaths": [
+   "/proc/bus",
+   "/proc/fs",
+   "/proc/irq",
+   "/proc/sys",
+   "/proc/sysrq-trigger"
+  ]
+ },
+ "GraphDriver": {
+  "Data": null,
+  "Name": "overlayfs"
+ },
+ "Mounts": [
+  {
+   "Type": "volume",
+   "Name": "91f72157327f1f6931b1717c05e08c34020acf55652380242f68e21a3ec50f1a",
+   "Source": "/tmp/dmdocker/data/volumes/91f72157327f1f6931b1717c05e08c34020acf55652380242f68e21a3ec50f1a/_data",
+   "Destination": "/data",
+   "Driver": "local",
+   "Mode": "",
+   "RW": true,
+   "Propagation": ""
+  }
+ ],
+ "Config": {
+  "Hostname": "974a45c510e7",
+  "Domainname": "",
+  "User": "",
+  "AttachStdin": false,
+  "AttachStdout": true,
+  "AttachStderr": true,
+  "ExposedPorts": {
+   "80/tcp": {},
+   "81/tcp": {}
+  },
+  "Tty": false,
+  "OpenStdin": false,
+  "StdinOnce": false,
+  "Env": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "FROM_IMAGE=v1",
+   "SHARED=same",
+   "ONLY_1=yes"
+  ],
+  "Cmd": [
+   "1000"
+  ],
+  "Healthcheck": {
+   "Test": [
+    "CMD-SHELL",
+    "test ! -e /tmp/sick"
+   ],
+   "Interval": 1000000000,
+   "Retries": 2
+  },
+  "Image": "localhost:5000/app",
+  "Volumes": {
+   "/data": {}
+  },
+  "WorkingDir": "/srv",
+  "Entrypoint": [
+   "sleep"
+  ],
+  "Labels": {
+   "com.docker.compose.config-hash": "5d5dc1495c4f8c07cdfc9f64ea498499f3913ddfcfc0b056e1f62fc7e9583231",
+   "com.docker.compose.container-number": "1",
+   "com.docker.compose.depends_on": "web:service_started:true",
+   "com.docker.compose.image": "sha256:c42eb18cc50e9015b304f6fa0316f06412187ec5e8448c0f23235dde5a38a6be",
+   "com.docker.compose.oneoff": "False",
+   "com.docker.compose.project": "shop",
+   "com.docker.compose.project.config_files": "/tmp/upd/compose.yaml",
+   "com.docker.compose.project.working_dir": "/tmp/upd",
+   "com.docker.compose.service": "side",
+   "com.docker.compose.version": "5.6.0",
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "StopSignal": "SIGTERM"
+ },
+ "NetworkSettings": {
+  "SandboxID": "",
+  "SandboxKey": "",
+  "Ports": {},
+  "Networks": {}
+ }
+}

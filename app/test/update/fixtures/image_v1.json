@@ -1,0 +1,80 @@
+{
+ "Architecture": "amd64",
+ "Author": "",
+ "Comment": "buildkit.dockerfile.v0",
+ "Config": {
+  "ArgsEscaped": true,
+  "AttachStderr": false,
+  "AttachStdin": false,
+  "AttachStdout": false,
+  "Cmd": [
+   "trap 'exit 0' TERM; echo version 1; httpd -f -p 80 & while true; do sleep 0.2; done"
+  ],
+  "Domainname": "",
+  "Entrypoint": [
+   "sh",
+   "-c"
+  ],
+  "Env": [
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "FROM_IMAGE=v1",
+   "SHARED=same",
+   "ONLY_1=yes"
+  ],
+  "ExposedPorts": {
+   "80/tcp": {},
+   "81/tcp": {}
+  },
+  "Healthcheck": {
+   "Interval": 1000000000,
+   "Retries": 2,
+   "Test": [
+    "CMD-SHELL",
+    "test ! -e /tmp/sick"
+   ]
+  },
+  "Hostname": "",
+  "Image": "",
+  "Labels": {
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "OnBuild": null,
+  "OpenStdin": false,
+  "StdinOnce": false,
+  "StopSignal": "SIGTERM",
+  "Tty": false,
+  "User": "",
+  "Volumes": {
+   "/data": {}
+  },
+  "WorkingDir": "/srv"
+ },
+ "Created": "2026-12-27T16:56:02.426376128Z",
+ "DockerVersion": "",
+ "GraphDriver": {
+  "Data": null,
+  "Name": "overlayfs"
+ },
+ "Id": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+ "Metadata": {
+  "LastTagTime": "2026-12-27T16:56:06.047830942Z"
+ },
+ "Os": "linux",
+ "Parent": "",
+ "RepoDigests": [
+  "localhost:5000/app@sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e"
+ ],
+ "RepoTags": [
+  "localhost:5000/app:latest",
+  "localhost:5000/app:v1"
+ ],
+ "RootFS": {
+  "Layers": [
+   "sha256:ea8550c13ce542bb43d1ec1204c003cbcb6dfa4a02c99829ce029a9e97993212",
+   "sha256:20421d57ec46ebf1a183ca1dd2f1ad7fe4b5241f3286563f2616692c04dc8a7c"
+  ],
+  "Type": "layers"
+ },
+ "Size": 6674457
+}

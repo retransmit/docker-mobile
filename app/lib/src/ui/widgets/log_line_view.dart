@@ -15,7 +15,8 @@ const _onDark = [
   0xBDC1C6, 0xFF9E94, 0xA8DAB5, 0xFDE293, 0xAECBFA, 0xE9D2FD, 0xA1E4F2, 0xFFFFFF,
 ];
 
-Color _colorOf(AnsiColor c, Brightness brightness) {
+/// [c] as this app draws it. Not always readable yet, see [readableOn].
+Color ansiColor(AnsiColor c, Brightness brightness) {
   final index = c.index;
   if (index == null) return Color(0xFF000000 | c.rgb!);
   if (index < 16) return Color(0xFF000000 | (brightness == Brightness.dark ? _onDark : _onLight)[index]);
@@ -62,6 +63,9 @@ class LogLineView extends StatelessWidget {
   final int? current;
   final bool wrap;
   final VoidCallback? onHold;
+
+  /// The colour of the container's name in front of the line.
+  final AnsiColor? nameColor;
   const LogLineView({
     super.key,
     required this.line,
@@ -70,6 +74,7 @@ class LogLineView extends StatelessWidget {
     this.current,
     this.wrap = true,
     this.onHold,
+    this.nameColor,
   });
 
   /// The time as it is shown in front of a line.
@@ -91,6 +96,14 @@ class LogLineView extends StatelessWidget {
         child: Text.rich(
           TextSpan(style: base, children: [
             if (showTimestamp && stamp != null) TextSpan(text: '${stampOf(stamp)} '),
+            if (line.from != null)
+              TextSpan(
+                text: '${line.from} ',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: readableOn(nameColor == null ? scheme.primary : ansiColor(nameColor!, scheme.brightness), scheme.surface),
+                ),
+              ),
             ..._spans(scheme, base),
           ]),
           softWrap: wrap,
@@ -141,8 +154,8 @@ class LogLineView extends StatelessWidget {
   }
 
   static TextStyle _styleOf(AnsiStyle s, ColorScheme scheme, TextStyle base) {
-    var fg = s.fg == null ? base.color! : _colorOf(s.fg!, scheme.brightness);
-    var bg = s.bg == null ? scheme.surface : _colorOf(s.bg!, scheme.brightness);
+    var fg = s.fg == null ? base.color! : ansiColor(s.fg!, scheme.brightness);
+    var bg = s.bg == null ? scheme.surface : ansiColor(s.bg!, scheme.brightness);
     if (s.inverse) (fg, bg) = (bg, fg);
     if (s.dim) fg = Color.lerp(fg, bg, 0.4)!;
     return TextStyle(

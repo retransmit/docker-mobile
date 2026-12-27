@@ -122,7 +122,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Remove'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Failed'), findsOneWidget);
+    expect(find.textContaining('web: failed - '), findsOneWidget);
     expect(find.byType(ContainerDetailScreen), findsOneWidget);
   });
 
@@ -197,7 +197,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Failed'), findsOneWidget);
+    expect(find.textContaining('web: failed - '), findsOneWidget);
   });
 
   testWidgets('Rename dialog renames the container without a controller crash', (tester) async {

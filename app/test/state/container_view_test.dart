@@ -115,6 +115,7 @@ void main() {
       ContainerFilter.running: 3,
       ContainerFilter.stopped: 1,
       ContainerFilter.problems: 2,
+      ContainerFilter.updates: 0,
     });
     expect(shown(v), ['!1', 'web3']);
   });

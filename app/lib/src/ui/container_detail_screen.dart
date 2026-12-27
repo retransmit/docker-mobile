@@ -14,6 +14,7 @@ import 'widgets/write_gate.dart';
 import 'logs_screen.dart';
 import 'route_is_open.dart';
 import 'exec_screen.dart';
+import 'update_screen.dart';
 import 'container_stats_screen.dart';
 
 /// Runs [action] and reports how it went. [doing] is shown until it is done;
@@ -49,7 +50,7 @@ class ContainerDetailScreen extends ConsumerWidget {
             key: const ValueKey('data'),
             child: _Body(detail: c, containerId: containerId, containerName: containerName, doing: ref.watch(containerActionsProvider.select((all) => all[containerId])) ?? const [],
                 run: (action, {required doing, required done, leaves = false}) async {
-                  final ok = await runContainerAction(context, containerId, action, doing: doing, done: done, removes: leaves);
+                  final ok = await runContainerAction(context, containerId, action, name: containerName, doing: doing, done: done, removes: leaves);
                   if (ok && leaves && context.mounted) closeRoute(context);
                 }),
           ),
@@ -171,20 +172,20 @@ class _Body extends ConsumerWidget {
             runSpacing: 8,
             children: [
               if (!s.running)
-                FilledButton.tonal(onPressed: idle(() => run(() => client.startContainer(containerId), doing: 'Starting...', done: 'Started')), child: const Text('Start')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.startContainer(containerId), doing: 'Starting...', done: 'started')), child: const Text('Start')),
               if (s.running && !s.paused) ...[
                 FilledButton.tonal(onPressed: idle(() async {
-                  if (await agreed('Stop')) await run(() => client.stopContainer(containerId), doing: 'Stopping...', done: 'Stopped');
+                  if (await agreed('Stop')) await run(() => client.stopContainer(containerId), doing: 'Stopping...', done: 'stopped');
                 }), child: const Text('Stop')),
                 FilledButton.tonal(onPressed: idle(() async {
-                  if (await agreed('Restart')) await run(() => client.restartContainer(containerId), doing: 'Restarting...', done: 'Restarted');
+                  if (await agreed('Restart')) await run(() => client.restartContainer(containerId), doing: 'Restarting...', done: 'restarted');
                 }), child: const Text('Restart')),
                 FilledButton.tonal(onPressed: idle(() async {
-                  if (await agreed('Pause')) await run(() => client.pauseContainer(containerId), doing: 'Pausing...', done: 'Paused');
+                  if (await agreed('Pause')) await run(() => client.pauseContainer(containerId), doing: 'Pausing...', done: 'paused');
                 }), child: const Text('Pause')),
               ],
               if (s.paused)
-                FilledButton.tonal(onPressed: idle(() => run(() => client.unpauseContainer(containerId), doing: 'Unpausing...', done: 'Unpaused')), child: const Text('Unpause')),
+                FilledButton.tonal(onPressed: idle(() => run(() => client.unpauseContainer(containerId), doing: 'Unpausing...', done: 'unpaused')), child: const Text('Unpause')),
               if (s.running)
                 FilledButton(
                   style: FilledButton.styleFrom(
@@ -197,16 +198,21 @@ class _Body extends ConsumerWidget {
                           if (agent ? await agreed('Kill') : await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.')) {
                             if (!context.mounted) return;
                             HapticFeedback.mediumImpact();
-                            await run(() => client.killContainer(containerId), doing: 'Killing...', done: 'Killed');
+                            await run(() => client.killContainer(containerId), doing: 'Killing...', done: 'killed');
                           }
                         },
                   child: const Text('Kill'),
                 ),
               OutlinedButton(
+                onPressed: idle(() => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => UpdateScreen(containerId: containerId, containerName: containerName)))),
+                child: const Text('Update'),
+              ),
+              OutlinedButton(
                 onPressed: idle(() async {
                   final name = await _renameDialog(context, containerName);
                   if (name != null && name.isNotEmpty && context.mounted) {
-                    await run(() => client.renameContainer(containerId, name), doing: 'Renaming...', done: 'Renamed');
+                    await run(() => client.renameContainer(containerId, name), doing: 'Renaming...', done: 'renamed');
                   }
                 }),
                 child: const Text('Rename'),
@@ -221,7 +227,7 @@ class _Body extends ConsumerWidget {
                   if (opts != null && context.mounted) {
                     HapticFeedback.mediumImpact();
                     await run(() => client.removeContainer(containerId, force: opts.$1, removeVolumes: opts.$2),
-                        doing: 'Removing...', done: 'Removed', leaves: true);
+                        doing: 'Removing...', done: 'removed', leaves: true);
                   }
                 }),
                 child: const Text('Remove'),

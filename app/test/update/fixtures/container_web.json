@@ -1,0 +1,384 @@
+{
+ "Id": "974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1",
+ "Created": "2026-12-27T16:56:06.694270724Z",
+ "Path": "sh",
+ "Args": [
+  "-c",
+  "trap 'exit 0' TERM; echo version 1; httpd -f -p 80 & while true; do sleep 0.2; done"
+ ],
+ "State": {
+  "Status": "running",
+  "Running": true,
+  "Paused": false,
+  "Restarting": false,
+  "OOMKilled": false,
+  "Dead": false,
+  "Pid": 1115,
+  "ExitCode": 0,
+  "Error": "",
+  "StartedAt": "2026-12-27T16:56:06.728516597Z",
+  "FinishedAt": "0001-01-01T00:00:00Z",
+  "Health": {
+   "Status": "healthy",
+   "FailingStreak": 0,
+   "Log": [
+    {
+     "Start": "2026-12-27T16:56:26.418654029Z",
+     "End": "2026-12-27T16:56:26.438213173Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:27.438873931Z",
+     "End": "2026-12-27T16:56:27.458884792Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:28.459607986Z",
+     "End": "2026-12-27T16:56:28.479053835Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:29.479808399Z",
+     "End": "2026-12-27T16:56:29.499777816Z",
+     "ExitCode": 0,
+     "Output": ""
+    },
+    {
+     "Start": "2026-12-27T16:56:30.500997596Z",
+     "End": "2026-12-27T16:56:30.5200634Z",
+     "ExitCode": 0,
+     "Output": ""
+    }
+   ]
+  }
+ },
+ "Image": "sha256:a200ed1909ec6bb928c2697ba80ee33bcee6757c8283fc7c8a51c0d33a054b1e",
+ "ResolvConfPath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/resolv.conf",
+ "HostnamePath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/hostname",
+ "HostsPath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/hosts",
+ "LogPath": "/tmp/dmdocker/data/containers/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1/974a45c510e72088b9152a8316439a2ef5d6d9461e636907b59e470c7148f5c1-json.log",
+ "Name": "/web",
+ "RestartCount": 0,
+ "Driver": "overlayfs",
+ "Platform": "linux",
+ "MountLabel": "",
+ "ProcessLabel": "",
+ "AppArmorProfile": "",
+ "ExecIDs": null,
+ "HostConfig": {
+  "Binds": [
+   "/tmp/upd/bind:/bind:ro",
+   "shop_named:/named:rw"
+  ],
+  "ContainerIDFile": "",
+  "LogConfig": {
+   "Type": "json-file",
+   "Config": {
+    "max-size": "1m"
+   }
+  },
+  "NetworkMode": "shop_back",
+  "PortBindings": {
+   "80/tcp": [
+    {
+     "HostIp": "127.0.0.1",
+     "HostPort": "18081"
+    }
+   ],
+   "81/udp": [
+    {
+     "HostIp": "",
+     "HostPort": "18082"
+    }
+   ]
+  },
+  "RestartPolicy": {
+   "Name": "unless-stopped",
+   "MaximumRetryCount": 0
+  },
+  "AutoRemove": false,
+  "VolumeDriver": "",
+  "VolumesFrom": null,
+  "ConsoleSize": [
+   0,
+   0
+  ],
+  "CapAdd": null,
+  "CapDrop": [
+   "CAP_NET_RAW"
+  ],
+  "CgroupnsMode": "private",
+  "Dns": null,
+  "DnsOptions": null,
+  "DnsSearch": null,
+  "ExtraHosts": [],
+  "GroupAdd": null,
+  "IpcMode": "private",
+  "Cgroup": "",
+  "Links": null,
+  "OomScoreAdj": 0,
+  "PidMode": "",
+  "Privileged": false,
+  "PublishAllPorts": false,
+  "ReadonlyRootfs": false,
+  "SecurityOpt": null,
+  "UTSMode": "",
+  "UsernsMode": "",
+  "ShmSize": 67108864,
+  "Runtime": "runc",
+  "Isolation": "",
+  "CpuShares": 0,
+  "Memory": 67108864,
+  "NanoCpus": 0,
+  "CgroupParent": "",
+  "BlkioWeight": 0,
+  "BlkioWeightDevice": null,
+  "BlkioDeviceReadBps": null,
+  "BlkioDeviceWriteBps": null,
+  "BlkioDeviceReadIOps": null,
+  "BlkioDeviceWriteIOps": null,
+  "CpuPeriod": 0,
+  "CpuQuota": 0,
+  "CpuRealtimePeriod": 0,
+  "CpuRealtimeRuntime": 0,
+  "CpusetCpus": "",
+  "CpusetMems": "",
+  "Devices": null,
+  "DeviceCgroupRules": null,
+  "DeviceRequests": null,
+  "MemoryReservation": 0,
+  "MemorySwap": 134217728,
+  "MemorySwappiness": null,
+  "OomKillDisable": null,
+  "PidsLimit": null,
+  "Ulimits": null,
+  "CpuCount": 0,
+  "CpuPercent": 0,
+  "IOMaximumIOps": 0,
+  "IOMaximumBandwidth": 0,
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Target": "/anon",
+    "VolumeOptions": {}
+   },
+   {
+    "Type": "volume",
+    "Target": "/anon-long"
+   }
+  ],
+  "MaskedPaths": [
+   "/proc/acpi",
+   "/proc/asound",
+   "/proc/interrupts",
+   "/proc/kcore",
+   "/proc/keys",
+   "/proc/latency_stats",
+   "/proc/sched_debug",
+   "/proc/scsi",
+   "/proc/timer_list",
+   "/proc/timer_stats",
+   "/sys/devices/virtual/powercap",
+   "/sys/firmware"
+  ],
+  "ReadonlyPaths": [
+   "/proc/bus",
+   "/proc/fs",
+   "/proc/irq",
+   "/proc/sys",
+   "/proc/sysrq-trigger"
+  ]
+ },
+ "GraphDriver": {
+  "Data": null,
+  "Name": "overlayfs"
+ },
+ "Mounts": [
+  {
+   "Type": "volume",
+   "Name": "021e4b5df4211f885db3d90427861f63a6c7e75fb34e6fb3dc68e860796614f8",
+   "Source": "/tmp/dmdocker/data/volumes/021e4b5df4211f885db3d90427861f63a6c7e75fb34e6fb3dc68e860796614f8/_data",
+   "Destination": "/anon",
+   "Driver": "local",
+   "Mode": "z",
+   "RW": true,
+   "Propagation": ""
+  },
+  {
+   "Type": "volume",
+   "Name": "3f942afb5a9217570dab6993d5df28da453b3d3886faa84fc75b66c18ba09b87",
+   "Source": "/tmp/dmdocker/data/volumes/3f942afb5a9217570dab6993d5df28da453b3d3886faa84fc75b66c18ba09b87/_data",
+   "Destination": "/anon-long",
+   "Driver": "local",
+   "Mode": "z",
+   "RW": true,
+   "Propagation": ""
+  },
+  {
+   "Type": "bind",
+   "Source": "/tmp/upd/bind",
+   "Destination": "/bind",
+   "Mode": "ro",
+   "RW": false,
+   "Propagation": "rprivate"
+  },
+  {
+   "Type": "volume",
+   "Name": "5f8b275fb0e848a38731620ce5eae154612d9c20eff01002267ee4606effa9a0",
+   "Source": "/tmp/dmdocker/data/volumes/5f8b275fb0e848a38731620ce5eae154612d9c20eff01002267ee4606effa9a0/_data",
+   "Destination": "/data",
+   "Driver": "local",
+   "Mode": "",
+   "RW": true,
+   "Propagation": ""
+  },
+  {
+   "Type": "volume",
+   "Name": "shop_named",
+   "Source": "/tmp/dmdocker/data/volumes/shop_named/_data",
+   "Destination": "/named",
+   "Driver": "local",
+   "Mode": "rw",
+   "RW": true,
+   "Propagation": ""
+  }
+ ],
+ "Config": {
+  "Hostname": "974a45c510e7",
+  "Domainname": "",
+  "User": "",
+  "AttachStdin": false,
+  "AttachStdout": true,
+  "AttachStderr": true,
+  "ExposedPorts": {
+   "80/tcp": {},
+   "81/tcp": {},
+   "81/udp": {}
+  },
+  "Tty": false,
+  "OpenStdin": false,
+  "StdinOnce": false,
+  "Env": [
+   "SHARED=same",
+   "FROM_IMAGE=mine",
+   "USER_SET=1",
+   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+   "ONLY_1=yes"
+  ],
+  "Cmd": [
+   "trap 'exit 0' TERM; echo version 1; httpd -f -p 80 & while true; do sleep 0.2; done"
+  ],
+  "Healthcheck": {
+   "Test": [
+    "CMD-SHELL",
+    "test ! -e /tmp/sick"
+   ],
+   "Interval": 1000000000,
+   "Retries": 2
+  },
+  "Image": "localhost:5000/app",
+  "Volumes": {
+   "/data": {}
+  },
+  "WorkingDir": "/srv",
+  "Entrypoint": [
+   "sh",
+   "-c"
+  ],
+  "Labels": {
+   "com.docker.compose.config-hash": "efc1cf27e0d58df1364df5dbd56059b5a9d4f0a15d18482301421cab6481824d",
+   "com.docker.compose.container-number": "1",
+   "com.docker.compose.depends_on": "",
+   "com.docker.compose.image": "sha256:c42eb18cc50e9015b304f6fa0316f06412187ec5e8448c0f23235dde5a38a6be",
+   "com.docker.compose.oneoff": "False",
+   "com.docker.compose.project": "shop",
+   "com.docker.compose.project.config_files": "/tmp/upd/compose.yaml",
+   "com.docker.compose.project.working_dir": "/tmp/upd",
+   "com.docker.compose.service": "web",
+   "com.docker.compose.version": "5.6.0",
+   "mine": "yes",
+   "only.in.1": "yes",
+   "org.opencontainers.image.version": "1"
+  },
+  "StopSignal": "SIGTERM",
+  "StopTimeout": 2
+ },
+ "NetworkSettings": {
+  "SandboxID": "957a5c62c30cbca68770ad1e72f0725ee524db37241592c726b084280475ee38",
+  "SandboxKey": "/tmp/dmd-exec/netns/957a5c62c30c",
+  "Ports": {
+   "80/tcp": [
+    {
+     "HostIp": "127.0.0.1",
+     "HostPort": "18081"
+    }
+   ],
+   "81/tcp": null,
+   "81/udp": [
+    {
+     "HostIp": "0.0.0.0",
+     "HostPort": "18082"
+    },
+    {
+     "HostIp": "::",
+     "HostPort": "18082"
+    }
+   ]
+  },
+  "Networks": {
+   "shop_back": {
+    "IPAMConfig": null,
+    "Links": null,
+    "Aliases": [
+     "web",
+     "web"
+    ],
+    "DriverOpts": null,
+    "GwPriority": 0,
+    "NetworkID": "2d45bb45b32792c09de97ffc95ac3f9c9b380c304f63996b3af85b41bc32162b",
+    "EndpointID": "aea78f698f869bb3cf15f009dc1e310eb3a02eae52aaf14f115689707a7b8fd4",
+    "Gateway": "172.18.0.1",
+    "IPAddress": "172.18.0.2",
+    "MacAddress": "76:3a:90:aa:c6:45",
+    "IPPrefixLen": 16,
+    "IPv6Gateway": "",
+    "GlobalIPv6Address": "",
+    "GlobalIPv6PrefixLen": 0,
+    "DNSNames": [
+     "web",
+     "974a45c510e7"
+    ]
+   },
+   "shop_front": {
+    "IPAMConfig": {
+     "IPv4Address": "10.99.1.9"
+    },
+    "Links": null,
+    "Aliases": [
+     "web",
+     "web",
+     "shopfront"
+    ],
+    "DriverOpts": null,
+    "GwPriority": 0,
+    "NetworkID": "d873cf9e34b40c0ee23aa0bc1d98fb7ad21490262ba8de676db204c386f12453",
+    "EndpointID": "a4468537eaf06b02ab56b07ec6116f417ad02071ad734ae85e28f34d63cf5966",
+    "Gateway": "10.99.1.1",
+    "IPAddress": "10.99.1.9",
+    "MacAddress": "0e:08:e6:2e:de:83",
+    "IPPrefixLen": 24,
+    "IPv6Gateway": "",
+    "GlobalIPv6Address": "",
+    "GlobalIPv6PrefixLen": 0,
+    "DNSNames": [
+     "web",
+     "shopfront",
+     "974a45c510e7"
+    ]
+   }
+  }
+ }
+}

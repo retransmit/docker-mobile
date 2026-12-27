@@ -9,35 +9,30 @@ import '../../state/providers.dart';
 import '../container_detail_screen.dart';
 import '../exec_screen.dart';
 import '../logs_screen.dart';
+import '../update_screen.dart';
 import 'write_gate.dart';
 
-/// Runs [action] on container [id] and reports how it went at the bottom of
+/// Runs [action] on container [id], called [name], and reports how it went at the bottom of
 /// the screen. True after a success. [removes] says that there is nothing
 /// left to read again afterwards.
 Future<bool> runContainerAction(BuildContext context, String id, Future<void> Function() action,
-    {required String doing, required String done, bool removes = false}) async {
+    {required String name, required String doing, required String done, bool removes = false}) async {
   // The screen can be gone by the time the action ends.
   final messenger = ScaffoldMessenger.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
   try {
     await container.read(containerActionsProvider.notifier).run(id, doing, () async {
       await action();
-      messenger.showSnackBar(SnackBar(content: Text(done)));
-      container.invalidate(containersProvider);
-      if (removes) return;
-      container.invalidate(containerDetailProvider(id));
-      // It stays under way until the screens know the new state; the old one
-      // would show again in between.
-      try {
-        await Future.wait([
-          if (container.exists(containersProvider)) container.read(containersProvider.future),
-          if (container.exists(containerDetailProvider(id))) container.read(containerDetailProvider(id).future),
-        ]).timeout(const Duration(seconds: 5));
-      } catch (_) {} // the screens show that themselves
+      messenger.showSnackBar(SnackBar(content: Text('$name: $done')));
+      if (removes) {
+        container.invalidate(containersProvider);
+      } else {
+        await refreshContainer(container, id);
+      }
     });
     return true;
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('Failed: $e')));
+    messenger.showSnackBar(SnackBar(content: Text('$name: failed - $e')));
     return false;
   }
 }
@@ -72,6 +67,7 @@ enum _Choice {
   unpause('Unpause', Icons.play_arrow_rounded, changes: true),
   logs('Logs', Icons.article),
   terminal('Terminal', Icons.terminal, changes: true),
+  update('Update', Icons.upgrade, changes: true),
   details('Details', Icons.info_outline);
 
   final String label;
@@ -96,6 +92,7 @@ Future<void> showContainerSheet(BuildContext context, WidgetRef ref, DockerConta
       },
     _Choice.logs,
     if (c.state == 'running') _Choice.terminal,
+    if (doing == null) _Choice.update,
     _Choice.details,
   ];
   final choice = await showModalBottomSheet<_Choice>(
@@ -133,26 +130,28 @@ Future<void> showContainerSheet(BuildContext context, WidgetRef ref, DockerConta
   Future<void> run(Future<void> Function(DockerApiClient client) action, String doing, String done) async {
     final client = ref.read(dockerClientProvider);
     if (client == null) return;
-    await runContainerAction(context, c.id, () => action(client), doing: doing, done: done);
+    await runContainerAction(context, c.id, () => action(client), name: c.name, doing: doing, done: done);
   }
 
   switch (choice) {
     case _Choice.start:
-      await run((client) => client.startContainer(c.id), 'Starting...', 'Started');
+      await run((client) => client.startContainer(c.id), 'Starting...', 'started');
     case _Choice.stop:
       if (await confirmIfAgent(context, image: c.image, labels: c.labels, verb: 'Stop') && context.mounted) {
-        await run((client) => client.stopContainer(c.id), 'Stopping...', 'Stopped');
+        await run((client) => client.stopContainer(c.id), 'Stopping...', 'stopped');
       }
     case _Choice.restart:
       if (await confirmIfAgent(context, image: c.image, labels: c.labels, verb: 'Restart') && context.mounted) {
-        await run((client) => client.restartContainer(c.id), 'Restarting...', 'Restarted');
+        await run((client) => client.restartContainer(c.id), 'Restarting...', 'restarted');
       }
     case _Choice.unpause:
-      await run((client) => client.unpauseContainer(c.id), 'Unpausing...', 'Unpaused');
+      await run((client) => client.unpauseContainer(c.id), 'Unpausing...', 'unpaused');
     case _Choice.logs:
       open(LogsScreen(containerId: c.id, containerName: c.name));
     case _Choice.terminal:
       open(ExecScreen(containerId: c.id, containerName: c.name));
+    case _Choice.update:
+      open(UpdateScreen(containerId: c.id, containerName: c.name));
     case _Choice.details:
       open(ContainerDetailScreen(containerId: c.id, containerName: c.name));
   }

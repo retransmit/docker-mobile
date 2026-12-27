@@ -394,4 +394,26 @@ void main() {
       expect(find.textContaining('line ${sent - 1};', findRichText: true), findsOneWidget);
     });
   });
+
+  testWidgets('a log at its end stays there when the keyboard opens, one scrolled up stays where it is', (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final many = [for (var i = 0; i < 200; i++) 'line $i;\n'].join();
+    await tester.pumpWidget(_wrap(logsFake(logBytes: frame(1, utf8.encode(many)))));
+    await tester.pumpAndSettle();
+    final last = find.textContaining('line 199;', findRichText: true);
+    expect(last.hitTestable(), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(SuperListView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+    expect(last, findsNothing);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(last, findsNothing);
+  });
 }

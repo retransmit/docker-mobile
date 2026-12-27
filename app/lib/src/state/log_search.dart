@@ -1,8 +1,11 @@
-/// A place in the log that holds what is searched for: the line's number and
-/// the part of its text from [start] up to [end].
+/// A place in the log that holds what is searched for: the line's position
+/// and the part of its text from [start] up to [end].
 class LogMatch {
-  final int seq, start, end;
-  const LogMatch(this.seq, this.start, this.end);
+  final (int, int) position;
+  final int start, end;
+  const LogMatch(this.position, this.start, this.end);
+
+  int get seq => position.$2;
 }
 
 /// Where [query] begins in [text], ignoring case, without overlaps.

@@ -111,4 +111,10 @@ void main() {
       expect(c.health, ContainerHealth.none);
     }
   });
+
+  test('a name that a link gave it is not its name', () {
+    expect(parse({'Names': ['/plain/db', '/dbx']}).name, 'dbx');
+    expect(parse({'Names': ['/plain/db', '/dbx']}).linkedBy, {'plain'});
+    expect(parse({'Names': ['/dbx']}).linkedBy, isEmpty);
+  });
 }

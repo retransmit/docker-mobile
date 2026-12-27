@@ -226,8 +226,44 @@ class DockerApiClient {
     return (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
   }
 
+  Future<Map<String, dynamic>> _getJson(String path, {Duration? timeout}) async {
+    final resp = await _get(path, timeout: timeout);
+    if (resp.statusCode != 200) throw DockerError.fromResponse(resp.statusCode, resp.body);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  /// Everything Docker says about a container, also what this app does not know.
+  Future<Map<String, dynamic>> inspectContainerRaw(String id) => _getJson('/containers/$id/json');
+
+  Future<Map<String, dynamic>> inspectImageRaw(String ref) => _getJson('/images/$ref/json');
+
+  /// The digest [ref] has in its registry now. The daemon asks the registry,
+  /// which can take a while.
+  Future<String> distributionDigest(String ref) async {
+    final json = await _getJson('/distribution/$ref/json', timeout: const Duration(minutes: 2));
+    final digest = (json['Descriptor'] as Map?)?['digest'];
+    if (digest is! String) throw const DockerError(DockerErrorKind.unknown, 'The registry did not name an image');
+    return digest;
+  }
+
+  /// Creates a container from a request made elsewhere and returns its id.
+  Future<String> createContainerRaw(Map<String, dynamic> body, {required String name}) async {
+    final resp = await _post('/containers/create', query: {'name': name}, body: body, timeout: kLongRequestTimeout);
+    if (resp.statusCode != 201) throw DockerError.fromResponse(resp.statusCode, resp.body);
+    return (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
+  }
+
+  Future<void> connectNetwork(String network, String containerId, Map<String, dynamic> endpoint) async => _ensure(
+      await _post('/networks/$network/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
+      ok: const {200});
+
+  /// [policy] as in HostConfig: whether Docker starts the container by itself.
+  Future<void> setRestartPolicy(String id, Map<String, dynamic> policy) async =>
+      _ensure(await _post('/containers/$id/update', body: {'RestartPolicy': policy}), ok: const {200});
+
+  /// Long budget: a mount or a device can keep the daemon waiting.
   Future<void> startContainer(String id) async =>
-      _ensure(await _post('/containers/$id/start'), ok: const {204, 304});
+      _ensure(await _post('/containers/$id/start', timeout: kLongRequestTimeout), ok: const {204, 304});
 
   /// Long budget: the daemon holds this open until the container exits.
   Future<void> stopContainer(String id) async =>
