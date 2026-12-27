@@ -5,6 +5,7 @@ import '../../api/models/docker_container.dart';
 import '../../state/container_actions.dart';
 import '../../state/providers.dart';
 import '../../state/stack_actions.dart';
+import '../stack_logs_screen.dart';
 import 'write_gate.dart';
 
 String _count(int n) => n == 1 ? '1 container' : '$n containers';
@@ -16,7 +17,8 @@ Future<void> showStackSheet(BuildContext context, WidgetRef ref, String stack) a
       [for (final c in ref.read(containersProvider).valueOrNull ?? const <DockerContainer>[]) if (c.stack == stack) c];
   final now = members();
   final readOnly = ref.read(readOnlyProvider);
-  final action = await showModalBottomSheet<StackAction>(
+  // No action means the logs.
+  final choice = await showModalBottomSheet<({StackAction? action})>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -43,13 +45,24 @@ Future<void> showStackSheet(BuildContext context, WidgetRef ref, String stack) a
                 title: Text('${action.verb} all'),
                 subtitle: Text(_count(targets.length)),
                 enabled: !readOnly,
-                onTap: () => Navigator.pop(sheet, action),
+                onTap: () => Navigator.pop(sheet, (action: action)),
               ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: const Icon(Icons.article),
+            title: const Text('Logs'),
+            onTap: () => Navigator.pop(sheet, (action: null)),
+          ),
         ]),
       ),
     ),
   );
-  if (action == null || !context.mounted) return;
+  if (choice == null || !context.mounted) return;
+  final action = choice.action;
+  if (action == null) {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StackLogsScreen.of(stack, members())));
+    return;
+  }
   if (action != StackAction.start && !await _confirm(context, stack, members(), action)) return;
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);

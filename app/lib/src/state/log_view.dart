@@ -25,6 +25,9 @@ class LogsState {
   /// The containers whose lines are left out, by name.
   final Set<String> hidden;
 
+  /// The containers whose log cannot be read, by name, and why.
+  final Map<String, String> failed;
+
   /// The longest line, in characters.
   final int widest;
   final LogsStatus status;
@@ -40,6 +43,7 @@ class LogsState {
     this.current,
     this.onlyMatches = false,
     this.hidden = const {},
+    this.failed = const {},
     this.widest = 0,
     this.status = LogsStatus.streaming,
     this.error,
@@ -63,6 +67,7 @@ class LogsState {
     int? Function()? current,
     bool? onlyMatches,
     Set<String>? hidden,
+    Map<String, String>? failed,
     int? widest,
     LogsStatus? status,
     String? error,
@@ -78,6 +83,7 @@ class LogsState {
       current: current == null ? this.current : current(),
       onlyMatches: onlyMatches ?? this.onlyMatches,
       hidden: hidden ?? this.hidden,
+      failed: failed ?? this.failed,
       widest: widest ?? this.widest,
       status: status ?? this.status,
       error: clearError ? null : (error ?? this.error),

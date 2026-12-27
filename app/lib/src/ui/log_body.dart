@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
+import '../api/ansi.dart';
 import '../api/models/log_line.dart';
 import '../session/session_state.dart';
 import '../state/log_wrap_provider.dart';
@@ -22,7 +23,10 @@ class LogBody<N extends LogView> extends ConsumerStatefulWidget {
 
   /// Shown above the lines, below the buttons.
   final Widget? header;
-  const LogBody({super.key, required this.provider, this.header});
+
+  /// The colour of each container's name, in a view of several.
+  final Map<String, AnsiColor> nameColors;
+  const LogBody({super.key, required this.provider, this.header, this.nameColors = const {}});
 
   @override
   ConsumerState<LogBody<N>> createState() => _LogBodyState<N>();
@@ -159,7 +163,7 @@ class _LogBodyState<N extends LogView> extends ConsumerState<LogBody<N>> {
             ListTile(
               leading: const Icon(Icons.schedule),
               title: const Text('Copy with time'),
-              onTap: () => Navigator.pop(sheet, '${LogLineView.stampOf(stamp)} ${line.text}'),
+              onTap: () => Navigator.pop(sheet, '${LogLineView.stampOf(stamp)} ${line.from == null ? '' : '${line.from} '}${line.text}'),
             ),
         ]),
       ),
@@ -202,6 +206,7 @@ class _LogBodyState<N extends LogView> extends ConsumerState<LogBody<N>> {
             showTimestamp: state.timestamps,
             current: current?.seq == line.seq ? current!.start : null,
             wrap: wrap,
+            nameColor: widget.nameColors[line.from],
             onHold: () => _copy(line),
           );
         },
