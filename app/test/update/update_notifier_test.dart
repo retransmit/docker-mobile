@@ -237,4 +237,55 @@ void main() {
     expect(gone, isTrue);
     expect(n.state!.phase, UpdatePhase.interrupted);
   });
+
+  group('going on when somebody else had a hand in it changes nothing', () {
+    /// An update that was cut off after the old one got its other name.
+    Future<StatefulDaemon> begun() async {
+      final d = StatefulDaemon();
+      final n = notifierFor(d, connected: () async => d.down ? null : DockerApiClient(d));
+      await n.look(d.oldId, 'web');
+      d.requests = 0;
+      n.addListener((s) {
+        if (s?.step == UpdateStep.startNew) d.down = true;
+      });
+      await n.start();
+      expect(n.state!.phase, UpdatePhase.interrupted);
+      expect(d.named('web')!['Image'], d.v2);
+      n.dispose();
+      d
+        ..down = false
+        ..calls.clear();
+      return d;
+    }
+
+    Future<String> resumed(StatefulDaemon d, {bool undo = false}) async {
+      final n = notifierFor(d);
+      addTearDown(n.dispose);
+      await n.resume(oldId: d.oldId, name: 'web', undo: undo);
+      expect(n.state!.phase, UpdatePhase.failed);
+      expect(d.calls.where((c) => c.method != 'GET'), isEmpty);
+      return n.state!.reason!;
+    }
+
+    test('the old one was removed: there is nothing to go back to', () async {
+      final d = await begun();
+      d.containers.remove(d.oldId);
+      expect(await resumed(d, undo: true), contains('nothing to go back to'));
+    });
+    test('the old one was renamed', () async {
+      final d = await begun();
+      d.containers[d.oldId]!['Name'] = '/precious';
+      expect(await resumed(d), contains('precious'));
+      expect(await resumed(d, undo: true), contains('precious'));
+    });
+    test('the new one was made anew by Compose', () async {
+      final d = await begun();
+      final web = d.named('web')!;
+      d.containers.remove(web['Id']);
+      d.containers['c' * 64] = web
+        ..['Id'] = 'c' * 64
+        ..['Config'] = (copyOf(web)['Config'] as Map<String, dynamic>..['Labels'] = <String, dynamic>{});
+      expect(await resumed(d), contains('gone'));
+    });
+  });
 }
