@@ -62,6 +62,7 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
   /// the search change this, not where the list happens to be.
   bool _pinned = true;
   bool _touched = false;
+  double _height = 0;
 
   /// The longest line so far, in characters, up to line [_measured].
   int _widest = 0;
@@ -319,7 +320,13 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
               child: LayoutBuilder(
                 // One tree for both: the list keeps its place when wrapping
                 // is switched.
-                builder: (context, view) => SingleChildScrollView(
+                builder: (context, view) {
+                  if (view.maxHeight != _height) {
+                    // The keyboard came or went.
+                    _height = view.maxHeight;
+                    if (_pinned) WidgetsBinding.instance.addPostFrameCallback((_) => _toNewest());
+                  }
+                  return SingleChildScrollView(
                   controller: _sideways,
                   scrollDirection: Axis.horizontal,
                   physics: wrap ? const NeverScrollableScrollPhysics() : null,
@@ -327,7 +334,8 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
                     width: wrap ? view.maxWidth : math.max(view.maxWidth, _widthOf(state.lines)),
                     child: list,
                   ),
-                ),
+                );
+                },
               ),
             ),
           ],

@@ -105,7 +105,7 @@ void main() {
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
     expect(d.posts.map((c) => c.path), ['/containers/b/stop']);
-    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('b: stopped'), findsOneWidget);
   });
 
   testWidgets('a container that is gone: its error is shown and nothing else is asked for', (tester) async {
@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restart'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('No such container: web'), findsOneWidget);
+    expect(find.text('web: failed - No such container: web'), findsOneWidget);
     expect(d.posts.map((c) => c.path), ['/containers/web/restart']);
   });
 
