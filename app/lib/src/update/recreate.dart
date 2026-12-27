@@ -17,6 +17,22 @@ const kReplacesLabel = 'dev.retransmit.docker-mobile.replaces';
 const kNameLabel = 'dev.retransmit.docker-mobile.name';
 const kWasRunningLabel = 'dev.retransmit.docker-mobile.was-running';
 
+/// The restart policy the container is to have, as JSON. The new one gets it
+/// only when it takes over, and the old one loses it for that time: else a
+/// restart of the machine could start both, on the same data.
+const kPolicyLabel = 'dev.retransmit.docker-mobile.restart-policy';
+
+/// What [kPolicyLabel] says on [container], a create request or an inspect.
+/// Null without it.
+Map<String, dynamic>? policyIn(Map<String, dynamic> container) {
+  final labels = (container['Labels'] ?? (container['Config'] as Map?)?['Labels']) as Map?;
+  try {
+    return switch (jsonDecode(labels?[kPolicyLabel] as String? ?? 'null')) { final Map<String, dynamic> p => p, _ => null };
+  } on FormatException {
+    return null;
+  }
+}
+
 const _same = DeepCollectionEquality();
 
 String shortId(String id) => id.length > 12 ? id.substring(0, 12) : id;
@@ -99,7 +115,9 @@ NewContainer newContainerFor(Map<String, dynamic> container, Map<String, dynamic
     kReplacesLabel: id,
     kNameLabel: nameOf(source),
     kWasRunningLabel: '${(source['State'] as Map?)?['Running'] == true}',
+    kPolicyLabel: jsonEncode(host['RestartPolicy'] ?? const {'Name': 'no', 'MaximumRetryCount': 0}),
   };
+  host['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0};
 
   final mode = host['NetworkMode'] as String? ?? '';
   final borrowed = mode.startsWith('container:');
@@ -230,13 +248,11 @@ List<String> differences({
   }
 
   final a = before['HostConfig'] as Map, b = after['HostConfig'] as Map;
-  // Mounts are compared above and networks below; the rest is not a setting.
-  const skip = {'Binds', 'Mounts', 'NetworkMode', 'Links', 'ContainerIDFile', 'MaskedPaths', 'ReadonlyPaths', 'ConsoleSize'};
+  // Mounts are compared above and networks below, the restart policy is
+  // given later; the rest is not a setting.
+  const skip = {'RestartPolicy', 'Binds', 'Mounts', 'NetworkMode', 'Links', 'ContainerIDFile', 'MaskedPaths', 'ReadonlyPaths', 'ConsoleSize'};
   for (final key in {...a.keys, ...b.keys}) {
-    if (skip.contains(key) || _same.equals(_bare(a[key]), _bare(b[key]))) continue;
-    // The update itself told the old one not to start again.
-    if (key == 'RestartPolicy' && (a[key] as Map?)?['Name'] == 'no' && (b[key] as Map?)?['Name'] == 'always') continue;
-    found.add('Another $key');
+    if (!skip.contains(key) && !_same.equals(_bare(a[key]), _bare(b[key]))) found.add('Another $key');
   }
 
   final asked = sent['NetworkingConfig'] == null
@@ -264,7 +280,9 @@ List<String> differences({
   }
   final labels = config['Labels'] as Map? ?? const {};
   for (final MapEntry(key: name, :value) in (sent['Labels'] as Map? ?? const {}).entries) {
-    if (labels[name] != value && name != kWasRunningLabel) found.add('Another label $name');
+    // These two are of the time when the update began.
+    if (name == kWasRunningLabel || name == kPolicyLabel) continue;
+    if (labels[name] != value) found.add('Another label $name');
   }
   for (final key in ['Cmd', 'User', 'WorkingDir', 'Hostname']) {
     if (sent.containsKey(key) && !_same.equals(_bare(sent[key]), _bare(config[key]))) found.add('Another $key');

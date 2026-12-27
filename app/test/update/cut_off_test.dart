@@ -111,4 +111,51 @@ void main() {
     d.containers['e' * 64] = other;
     expect(unfinishedUpdates(await DockerApiClient(d).listContainers()), isEmpty);
   });
+
+  group('a machine that starts again after any cut', () {
+    for (final policy in ['always', 'on-failure', 'unless-stopped']) {
+      for (final next in [Behaviour.healthy, Behaviour.crashes]) {
+        for (final undo in [false, true]) {
+          test('never runs both ($policy, a new one that ${next.name}), and ${undo ? 'Undo' : 'Finish'} makes it whole', () async {
+            Future<(StatefulDaemon, UpdateNotifier)> cut(int at, bool after) async {
+              final d = StatefulDaemon(next: next);
+              d.setPolicy(d.oldId, policy);
+              final n = notifierFor(d, connected: () async => d.down ? null : DockerApiClient(d));
+              await n.look(d.oldId, 'web');
+              d
+                ..requests = 0
+                ..cutAt = at
+                ..cutAfter = after;
+              await n.start();
+              return (d, n);
+            }
+
+            final count = (await cut(0, false)).$1.requests;
+            for (var at = 1; at <= count; at++) {
+              for (final after in [false, true]) {
+                final (d, _) = await cut(at, after);
+                final reason = 'request $at of $count, ${after ? 'after' : 'before'}';
+                d
+                  ..down = false
+                  ..cutAt = null
+                  ..reboot();
+                expect(d.containers.values.where(StatefulDaemon.runs).length, lessThan(2), reason: reason);
+                final left = unfinishedUpdates(await DockerApiClient(d).listContainers());
+                if (left.isNotEmpty) {
+                  final n = notifierFor(d);
+                  await n.resume(oldId: left.single.oldId, name: 'web', undo: undo);
+                  expect(n.state!.phase, isNot(UpdatePhase.failed), reason: '$reason: ${n.state!.reason}');
+                }
+                final web = d.named('web')!;
+                expect(d.containers, hasLength(1), reason: reason);
+                expect(StatefulDaemon.runs(web), isTrue, reason: reason);
+                expect(d.policyOf(web), policy, reason: reason);
+                expectNoVolumeRemoved(d);
+              }
+            }
+          });
+        }
+      }
+    }
+  });
 }

@@ -45,15 +45,22 @@ class StatefulDaemon extends FakeTransport {
   int removalTakes = 0;
   final _removing = <String, int>{};
 
-  /// What the machine does when it starts again.
+  final _stoppedByHand = <String>{};
+
+  /// What Docker does when the machine starts again. "on-failure" does not
+  /// care who stopped the container. One that was never started is taken for
+  /// one that is to run, which is the worst it could do.
   void reboot() {
-    for (final c in containers.values) {
-      if (!runs(c)) {
-        if (((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] == 'always') _set(c, 'running');
-        continue;
-      }
-      final policy = ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'];
-      if (policy != 'always' && policy != 'unless-stopped') _set(c, 'exited', exit: 255);
+    for (final MapEntry(key: id, value: c) in containers.entries) {
+      final state = c['State'] as Map;
+      final starts = switch (policyOf(c)) {
+        'always' => true,
+        'on-failure' => state['Running'] == true || state['ExitCode'] != 0 || state['Status'] == 'created',
+        'unless-stopped' => !_stoppedByHand.contains(id),
+        _ => false,
+      };
+      _set(c, starts ? 'running' : runs(c) ? 'exited' : '${state['Status']}', exit: starts ? 0 : runs(c) ? 255 : state['ExitCode'] as int);
+      if (starts) (c['State'] as Map)['Health'] = {'Status': 'healthy'};
     }
   }
 
@@ -67,6 +74,9 @@ class StatefulDaemon extends FakeTransport {
   bool down = false;
   final deletes = <RecordedCall>[];
   int _made = 0;
+
+  /// Sees every removal of a container before it is done.
+  void Function(String id)? onRemove;
 
   /// Changes a container right after it was created.
   void Function(Map<String, dynamic> c)? onCreated;
@@ -170,17 +180,21 @@ class StatefulDaemon extends FakeTransport {
         if (c == null) return _error(404, 'No such container');
         switch (m[2]) {
           case 'update':
+            if (refuseUpdate) return _error(500, 'cannot update');
             setPolicy(m[1]!, ((body! as Map)['RestartPolicy'] as Map)['Name'] as String);
             return _json({'Warnings': null});
           case 'stop':
             if (!runs(c)) return http.Response('', 304);
             _set(c, 'exited', exit: 137);
+            _stoppedByHand.add(m[1]!);
           case 'rename':
+            if (ignoreRenames) return http.Response('', 204);
             final name = query!['name']!;
             if (named(name) != null) return _error(409, 'Conflict. The container name "/$name" is already in use');
             c['Name'] = '/$name';
           case 'start':
             if (runs(c)) return http.Response('', 304);
+            _stoppedByHand.remove(m[1]);
             for (final other in containers.values) {
               if (other != c && runs(other)) return _error(500, 'Bind for 127.0.0.1:18081 failed: port is already allocated');
             }
@@ -209,6 +223,9 @@ class StatefulDaemon extends FakeTransport {
         }
         return http.Response('', 204);
       });
+
+  bool refuseUpdate = false;
+  bool ignoreRenames = false;
 
   /// What a gateway gave up on was not done either.
   bool givesUpUndone = false;
@@ -268,6 +285,7 @@ class StatefulDaemon extends FakeTransport {
         final id = path.split('/').last;
         if (path.startsWith('/images/')) return images.remove(id) == null ? _error(404, 'No such image') : _json([]);
         if (runs(containers[id])) return _error(409, 'cannot remove a running container');
+        onRemove?.call(id);
         if (_removing.containsKey(id)) return _error(409, 'removal of container $id is already in progress');
         if (removalTakes > 0) {
           _removing[id] = removalTakes;

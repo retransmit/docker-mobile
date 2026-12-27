@@ -116,6 +116,9 @@ class UpdateRun {
 /// The download was stopped by the user.
 class _Cancelled implements Exception {}
 
+/// Docker accepted a step several times and nothing changed.
+class _NoEffect implements Exception {}
+
 /// Something that is no answer of Docker and ends the update.
 class _Stop implements Exception {
   final String reason;
@@ -289,13 +292,19 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     String? compared; // the id of the new one that was
     String? oldImage;
     var log = const <String>[];
+    final notes = <String>[];
     var lost = 0;
     var settled = false; // found good: from here on nothing takes it back
     var startedOld = false;
+    var policyTried = false;
+    Map<String, dynamic>? policy; // to have in the end; the new one keeps it
     var seenFresh = begun;
     // The step that got no answer last, and how often in a row.
     Object? silent;
     var silences = 0;
+    // The step that Docker did last, and how often in a row.
+    Object? repeated;
+    var repeats = 0;
     var removals = 0;
     UpdateSituation? s;
     while (mounted) {
@@ -318,6 +327,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
           oldRan: labels == null
               ? s?.oldRan ?? (begun || ContainerFacts.of(old ?? const {'Id': ''}).up)
               : labels[kWasRunningLabel] == 'true',
+          policy: policyName(policy ??= fresh == null ? null : policyIn(fresh)),
         );
         lost = 0;
         if (created || undoing) {
@@ -329,8 +339,18 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
         }
         seenFresh = seenFresh || fresh != null;
 
+        // Every step that is done leads to another one. If not, Docker says yes
+        // and does nothing, and it would go on like this for ever.
+        void check(Object next) {
+          if (next == UpdateStep.watch || next == UpdateStep.removeOld || next == UpdateStep.done) return;
+          repeats = next == repeated ? repeats + 1 : 0;
+          repeated = next;
+          if (repeats > 8) throw _NoEffect();
+        }
+
         if (undoing) {
-          final back = step = nextUndo(s, startedOld: startedOld);
+          final back = step = nextUndo(s, startedOld: startedOld, policyTried: policyTried);
+          check(back);
           _show(run.to(UpdatePhase.undoing, reason: reason, log: log));
           switch (back) {
             case UndoStep.stopNew:
@@ -341,15 +361,26 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
               await client.renameContainer(s.fresh!.id, temporaryName(s.wantedName, run.oldId));
             case UndoStep.renameOld:
               await client.renameContainer(run.oldId, s.wantedName);
+            case UndoStep.calmNew:
+              await client.setRestartPolicy(s.fresh!.id, _never);
             case UndoStep.restorePolicy:
-              await client.setRestartPolicy(
-                  run.oldId, ((fresh!['HostConfig'] as Map)['RestartPolicy'] as Map).cast<String, dynamic>());
+              try {
+                await client.setRestartPolicy(run.oldId, policy!);
+              } on DockerError catch (e) {
+                if (_isLost(e)) rethrow;
+                // It runs, which matters more.
+                notes.add('Its restart policy is now "${s.old!.policy}" and could not be set back to "${s.policy}": $e');
+              }
+              policyTried = true;
             case UndoStep.startOld:
               await client.startContainer(run.oldId);
               startedOld = true;
             case UndoStep.done:
-              final trouble = s.oldRan ? await _troubleOf(client, run.oldId) : null;
-              return _show(run.to(UpdatePhase.undone, reason: reason, oldTrouble: trouble, log: log));
+              final trouble = s.oldRan ? await _troubleOf(client, run.oldId, justStarted: startedOld) : null;
+              if (begun && policy == null) {
+                notes.add('Its restart policy is "${s.old!.policy}". Check that this is what you want.');
+              }
+              return _show(run.to(UpdatePhase.undone, reason: _joined([?reason, ...notes]), oldTrouble: trouble, log: log));
           }
           continue;
         }
@@ -367,6 +398,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
             ? (await request()).connect.keys.where((n) => !s!.fresh!.networks.contains(n)).toList()
             : const <String>[];
         final next = step = nextStep(s, connected: missing.isEmpty, compared: compared == s.fresh?.id, started: started, kept: _keep);
+        check(next);
         if (next != UpdateStep.watch) _show(run.to(UpdatePhase.working, step: next));
         switch (next) {
           case UpdateStep.create:
@@ -386,7 +418,11 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
             }
             compared = s.fresh!.id;
           case UpdateStep.calmOld:
-            await client.setRestartPolicy(run.oldId, const {'Name': 'no', 'MaximumRetryCount': 0});
+            // Stopped by hand, it stays down with "unless-stopped", and nearly
+            // nothing is lost should it have to keep that.
+            await client.setRestartPolicy(run.oldId, s.old!.up ? _unlessStopped : _never);
+          case UpdateStep.policyNew:
+            await client.setRestartPolicy(s.fresh!.id, policy!);
           case UpdateStep.stopOld:
             await client.stopContainer(run.oldId);
           case UpdateStep.renameOld:
@@ -405,6 +441,7 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
             }
           case UpdateStep.removeOld:
             settled = true;
+            if (++removals > 30) return _finish(run, all, null, s, _leftOver(s.old!, 'Docker is still at it'));
             await client.removeContainer(run.oldId, removeVolumes: false);
           case UpdateStep.done:
             settled = true;
@@ -413,19 +450,23 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
               await _pause(const Duration(seconds: 1));
               continue;
             }
-            return _finish(run, all, oldImage, s.old == null ? null : _leftOver(s.old!, 'Docker is still at it'));
+            return _finish(run, all, oldImage, s, s.old == null ? null : _leftOver(s.old!, 'Docker is still at it'));
         }
       } on DockerError catch (e) {
         if (_isLost(e)) {
           lost++;
-          silences = step != null && step == silent ? silences + 1 : 0;
-          silent = step;
+          // A look that fails says nothing about the step before it. Watching
+          // is no step: it may be cut off as often as it likes.
+          if (step != null) {
+            silences = step == silent && step != UpdateStep.watch ? silences + 1 : 0;
+            silent = step;
+          }
           // The step may have been done all the same, so look first. But one
           // that is never answered must not be tried for ever.
           if (silences >= 5) {
             final text = 'Docker did not answer, several times, to one step of ${undoing ? 'going back' : 'the update'}: $e';
             return settled
-                ? _finish(run, const [], null, s?.old == null ? null : _leftOver(s!.old!, '$e'))
+                ? _finish(run, const [], null, s, s?.old == null ? null : _leftOver(s!.old!, '$e'))
                 : _show(run.to(UpdatePhase.failed, reason: _withFacts(text, s), log: log));
           }
           await _pause(const Duration(seconds: 1));
@@ -437,42 +478,55 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
             await _pause(const Duration(seconds: 1));
             continue;
           }
-          return _finish(run, const [], null, s?.old == null ? null : _leftOver(s!.old!, '$e'));
+          final still = await _raw(client, run.oldId).then((r) => r != null, onError: (Object _) => true);
+          return _finish(run, const [], null, s, still && s?.old != null ? _leftOver(s!.old!, '$e') : null);
         }
         if (undoing) return _show(run.to(UpdatePhase.failed, reason: _withFacts('Going back failed: $e', s), log: log));
         reason = '$e';
         log = await _lastLines(client, s?.fresh);
         undoing = true;
+        settled = false;
+      } on _NoEffect {
+        return _show(run.to(UpdatePhase.failed,
+            reason: _withFacts(_joined([?reason, 'A step had no effect, though Docker accepted it.'])!, s), log: log));
       } on _Stop catch (e) {
         reason = e.reason;
         log = await _lastLines(client, s?.fresh);
         undoing = true;
+        settled = false;
       }
     }
   }
 
   /// [all] are the containers there are, to see who else uses the old image.
-  void _finish(UpdateRun run, List<DockerContainer> all, String? oldImage, String? leftOver) {
+  void _finish(UpdateRun run, List<DockerContainer> all, String? oldImage, UpdateSituation? s, String? leftOver) {
+    final trouble = s?.oldRan == true && s!.fresh != null ? troubleOf(s.fresh!, justStarted: false) : null;
     final free = all.isNotEmpty && leftOver == null && !all.any((c) => c.imageId == oldImage && c.id != run.oldId);
-    _show(run.to(UpdatePhase.done, reason: leftOver, oldImage: free ? oldImage : null));
+    _show(run.to(UpdatePhase.done,
+        reason: _joined([if (trouble != null) 'But it does not run. $trouble', ?leftOver]), oldImage: free ? oldImage : null));
     if (mounted) _updated(run.oldId);
   }
+
+  static String? _joined(List<String> parts) => parts.isEmpty ? null : parts.join('\n\n');
+
+  static const _never = {'Name': 'no', 'MaximumRetryCount': 0};
+  static const _unlessStopped = {'Name': 'unless-stopped', 'MaximumRetryCount': 0};
 
   static String _leftOver(ContainerFacts old, String why) =>
       'The old container could not be removed and is still there as ${old.name}: $why';
 
-  /// The networks whose driver gives no container an address of its own.
+  /// The networks whose driver refuses a MAC address.
   static Future<Set<String>> _withoutMac(DockerApiClient client) async => {
         for (final n in await client.listNetworks())
-          if (!const {'bridge', 'macvlan', 'overlay'}.contains(n.driver)) n.name,
+          if (const {'ipvlan', 'host', 'null'}.contains(n.driver)) n.name,
       };
 
   /// The old one was started again: does it stay up? Null when it does.
-  Future<String?> _troubleOf(DockerApiClient client, String id) async {
+  Future<String?> _troubleOf(DockerApiClient client, String id, {required bool justStarted}) async {
     try {
       for (var i = 0; i < 5 && mounted; i++) {
         final raw = await _raw(client, id);
-        final trouble = raw == null ? 'It is gone.' : troubleOf(ContainerFacts.of(raw));
+        final trouble = raw == null ? 'It is gone.' : troubleOf(ContainerFacts.of(raw), justStarted: justStarted);
         if (trouble != null) return trouble;
         await _pause(const Duration(seconds: 1));
       }

@@ -95,24 +95,45 @@ void main() {
     });
   });
 
-  test('an old one that Docker would start by itself is told not to, and gets that back', () {
-    const tmp = 'web-new-old';
-    UpdateSituation s(ContainerFacts old, ContainerFacts fresh) =>
-        UpdateSituation(old: old, fresh: fresh, wantedName: 'web', oldId: 'old', oldRan: true);
+  group('restart policies', () {
+    const tmp = 'web-new-old', was = 'web-old-old';
+    UpdateSituation p(ContainerFacts old, ContainerFacts fresh, String policy) =>
+        UpdateSituation(old: old, fresh: fresh, wantedName: 'web', oldId: 'old', oldRan: true, policy: policy);
     UpdateStep forward(UpdateSituation x) => nextStep(x, connected: true, compared: true, started: false, kept: false);
-    expect(forward(s(f('old', 'web', 'running', policy: 'always'), f('f', tmp, 'created', policy: 'always'))), UpdateStep.calmOld);
-    expect(forward(s(f('old', 'web', 'running'), f('f', tmp, 'created', policy: 'always'))), UpdateStep.stopOld);
-    expect(forward(s(f('old', 'web', 'running', policy: 'unless-stopped'), f('f', tmp, 'created', policy: 'unless-stopped'))),
-        UpdateStep.stopOld);
-    expect(nextUndo(s(f('old', 'web', 'exited'), f('f', tmp, 'exited', policy: 'always'))), UndoStep.restorePolicy);
-    expect(nextUndo(s(f('old', 'web', 'exited', policy: 'always'), f('f', tmp, 'exited', policy: 'always'))), UndoStep.startOld);
+
+    test('an old one that Docker would start by itself is told not to before it is stopped', () {
+      for (final policy in ['always', 'on-failure']) {
+        expect(forward(p(f('old', 'web', 'running', policy: policy), f('f', tmp, 'created'), policy)), UpdateStep.calmOld);
+      }
+      for (final policy in ['no', 'unless-stopped']) {
+        expect(forward(p(f('old', 'web', 'running', policy: policy), f('f', tmp, 'created'), policy)), UpdateStep.stopOld);
+      }
+    });
+    test('the new one gets the policy only when the old one is out of the way', () {
+      expect(forward(p(f('old', was, 'exited'), f('f', 'web', 'created'), 'always')), UpdateStep.policyNew);
+      expect(forward(p(f('old', was, 'exited'), f('f', 'web', 'created', policy: 'always'), 'always')), UpdateStep.startNew);
+    });
+    test('going back: the new one is calmed first, the old one runs before it gets its policy back', () {
+      expect(nextUndo(p(f('old', was, 'exited'), f('f', 'web', 'exited', policy: 'always'), 'always')), UndoStep.calmNew);
+      expect(nextUndo(p(f('old', 'web', 'exited', policy: 'unless-stopped'), f('f', tmp, 'exited'), 'always')), UndoStep.startOld);
+      expect(nextUndo(p(f('old', 'web', 'running', policy: 'unless-stopped'), f('f', tmp, 'exited'), 'always')), UndoStep.restorePolicy);
+      expect(nextUndo(p(f('old', 'web', 'running', policy: 'unless-stopped'), f('f', tmp, 'exited'), 'always'), policyTried: true),
+          UndoStep.removeNew);
+    });
+  });
+
+  test('a new one that is down is never enough to remove the old one', () {
+    final s = UpdateSituation(
+        old: f('old', 'web-old-old', 'exited'), fresh: f('f', 'web', 'exited'), wantedName: 'web', oldId: 'old', oldRan: true);
+    expect(nextStep(s, connected: true, compared: true, started: true, kept: true), UpdateStep.watch);
   });
 
   test('an old one that is being removed counts as gone', () {
     UpdateSituation s(String status, {String freshStatus = 'running'}) => UpdateSituation(
         old: f('old', 'web-old-old', status), fresh: f('f', 'web', freshStatus), wantedName: 'web', oldId: 'old', oldRan: true);
+    expect(nextStep(s('removing'), connected: true, compared: false, started: false, kept: false), UpdateStep.done);
+    expect(nextStep(s('dead'), connected: true, compared: false, started: false, kept: false), UpdateStep.removeOld);
     for (final status in ['removing', 'dead']) {
-      expect(nextStep(s(status), connected: true, compared: false, started: false, kept: false), UpdateStep.done);
       expect(nextStep(s(status, freshStatus: 'exited'), connected: true, compared: false, started: false, kept: false),
           UpdateStep.startNew);
       expect(conflictOf(s(status), undoing: true), contains('nothing to go back to'));

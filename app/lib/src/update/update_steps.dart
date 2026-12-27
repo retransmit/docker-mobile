@@ -40,7 +40,7 @@ class ContainerFacts {
       exitCode: state['ExitCode'] as int? ?? 0,
       restarts: raw['RestartCount'] as int? ?? 0,
       health: switch ((state['Health'] as Map?)?['Status']) { final String h when h != 'none' && h != '' => h, _ => null },
-      policy: ((raw['HostConfig'] as Map?)?['RestartPolicy'] as Map?)?['Name'] as String? ?? 'no',
+      policy: policyName((raw['HostConfig'] as Map?)?['RestartPolicy'] as Map?),
       networks: {...((raw['NetworkSettings'] as Map?)?['Networks'] as Map? ?? const {}).keys.cast<String>()},
     );
   }
@@ -50,6 +50,10 @@ class ContainerFacts {
 
   bool get up => const {'running', 'restarting', 'paused'}.contains(status);
 }
+
+/// Older versions of Docker call no policy "".
+String policyName(Map<dynamic, dynamic>? policy) =>
+    switch (policy?['Name']) { final String name when name.isNotEmpty => name, _ => 'no' };
 
 /// The new one is called this until it takes the name.
 String temporaryName(String name, String oldId) => '$name-new-${shortId(oldId)}';
@@ -63,15 +67,24 @@ class UpdateSituation {
 
   /// Whether the old one ran when the update began.
   final bool oldRan;
-  const UpdateSituation(
-      {required this.old, required this.fresh, required this.wantedName, required this.oldId, required this.oldRan});
+
+  /// The name of the restart policy the container had, and is to have.
+  final String policy;
+  const UpdateSituation({
+    required this.old,
+    required this.fresh,
+    required this.wantedName,
+    required this.oldId,
+    required this.oldRan,
+    this.policy = 'no',
+  });
 }
 
-enum UpdateStep { create, connect, compare, calmOld, stopOld, renameOld, renameNew, startNew, watch, removeOld, done }
+enum UpdateStep { create, connect, compare, calmOld, stopOld, renameOld, renameNew, policyNew, startNew, watch, removeOld, done }
 
 /// The new one goes last: its labels are what tells another phone, or this
 /// app after a crash, that there is something left to do.
-enum UndoStep { stopNew, renameNew, renameOld, restorePolicy, startOld, removeNew, done }
+enum UndoStep { stopNew, calmNew, renameNew, renameOld, startOld, restorePolicy, removeNew, done }
 
 /// Both have the names they had before the switch, whether the old one runs
 /// or not: the machine can have been started again since.
@@ -89,29 +102,36 @@ UpdateStep nextStep(UpdateSituation s, {required bool connected, required bool c
       if (!connected) return UpdateStep.connect;
       if (!compared) return UpdateStep.compare;
     }
-    // Else a restart of the machine would start both, on the same data.
-    if (old.policy == 'always') return UpdateStep.calmOld;
+    // With these Docker starts it again after a restart of the machine, though
+    // it was stopped, and both would run on the same data.
+    if (const {'always', 'on-failure'}.contains(old.policy)) return UpdateStep.calmOld;
     // Also when it runs again because Docker itself was restarted.
     if (old.up) return UpdateStep.stopOld;
     if (old.name == s.wantedName) return UpdateStep.renameOld;
   }
   if (fresh.name != s.wantedName) return UpdateStep.renameNew;
+  if (fresh.policy != s.policy) return UpdateStep.policyNew;
   if (s.oldRan) {
     if (!fresh.up && !started) return UpdateStep.startNew;
-    if (old != null && !kept) return UpdateStep.watch;
+    // Whatever was found or wished before: with the new one down, the old one
+    // is the only way back.
+    if (old != null && (!kept || !fresh.up)) return UpdateStep.watch;
   }
-  return old == null ? UpdateStep.done : UpdateStep.removeOld;
+  // Docker is at it already, unless it gave up half way.
+  return s.old == null || s.old!.status == 'removing' ? UpdateStep.done : UpdateStep.removeOld;
 }
 
-/// [startedOld]: once is enough, whatever becomes of it.
-UndoStep nextUndo(UpdateSituation s, {bool startedOld = false}) {
+/// [startedOld]: once is enough, whatever becomes of it. [policyTried]: the
+/// old one has its restart policy back, or Docker refused.
+UndoStep nextUndo(UpdateSituation s, {bool startedOld = false, bool policyTried = false}) {
   final fresh = s.fresh;
   if (fresh != null && fresh.up) return UndoStep.stopNew;
+  if (fresh != null && fresh.policy != 'no') return UndoStep.calmNew;
   if (s.old!.name != s.wantedName) {
     return fresh != null && fresh.name == s.wantedName ? UndoStep.renameNew : UndoStep.renameOld;
   }
-  if (fresh != null && fresh.policy == 'always' && s.old!.policy != 'always') return UndoStep.restorePolicy;
   if (s.oldRan && !s.old!.up && !startedOld) return UndoStep.startOld;
+  if (fresh != null && s.old!.policy != s.policy && !policyTried) return UndoStep.restorePolicy;
   return fresh == null ? UndoStep.done : UndoStep.removeNew;
 }
 
@@ -142,10 +162,15 @@ class Failed extends Verdict {
   Failed(this.reason);
 }
 
-/// What to say of the old container [c] a moment after it was started again.
-/// Null when it runs.
-String? troubleOf(ContainerFacts c) =>
-    verdictOf(c, Duration.zero) is Failed && c.health != 'unhealthy' ? (verdictOf(c, Duration.zero)! as Failed).reason : null;
+/// What to say of a container that ought to run. Null when it does. Docker
+/// counts restarts until somebody starts the container by hand, so an old
+/// count says nothing unless it was [justStarted].
+String? troubleOf(ContainerFacts c, {required bool justStarted}) {
+  if (c.status == 'restarting' || justStarted && c.restarts > 0) {
+    return 'It ends and is restarted again and again (code ${c.exitCode}).';
+  }
+  return c.up ? null : 'It ended with code ${c.exitCode}.';
+}
 
 /// Whether the new container [c], watched for [time], does what it should.
 /// Null: not known yet.

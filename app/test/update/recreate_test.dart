@@ -139,7 +139,9 @@ void main() {
     expect(body(c)['New'], 'x');
     expect(host(web())['Memory'], 64 * 1024 * 1024);
     expect(host(web())['CapDrop'], isNotEmpty);
-    expect((host(web())['RestartPolicy'] as Map)['Name'], 'unless-stopped');
+    // It starts by itself only once it is in its place; a label keeps how.
+    expect((host(web())['RestartPolicy'] as Map)['Name'], 'no');
+    expect(policyIn(body(web())), {'Name': 'unless-stopped', 'MaximumRetryCount': 0});
     expect(body(web()).values, isNot(contains(null)));
     expect(host(web()).values, isNot(contains(null)));
   });
@@ -236,18 +238,17 @@ void main() {
       expect(diff(after((c) => (c['Mounts'] as List).cast<Map>().firstWhere((m) => m['Destination'] == '/anon')['Name'] = 'empty')),
           [contains('/anon')]);
       expect(diff(after((c) => (c['HostConfig'] as Map)['PortBindings'] = {})), [contains('PortBindings')]);
-      expect(diff(after((c) => ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'no')), [contains('RestartPolicy')]);
       expect(diff(after((c) => ((c['NetworkSettings'] as Map)['Networks'] as Map).remove('shop_back'))), [contains('shop_back')]);
       expect(diff(after((c) => ((c['NetworkSettings'] as Map)['Networks'] as Map)['shop_front']['IPAMConfig'] = null)),
           [contains('shop_front')]);
       expect(diff(after((c) => ((c['Config'] as Map)['Env'] as List).remove('USER_SET=1'))), [contains('USER_SET')]);
       expect(diff(after((c) => ((c['Config'] as Map)['Labels'] as Map).remove('mine'))), [contains('mine')]);
     });
-    test('what the update itself changed on the old one is none', () {
+    test('the restart policy is none: it is given to the new one later', () {
       final before = web();
-      ((before['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'no';
+      ((before['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'unless-stopped';
       (before['State'] as Map)['Running'] = false;
-      final now = after((c) => ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'always');
+      final now = after((c) => ((c['HostConfig'] as Map)['RestartPolicy'] as Map)['Name'] = 'no');
       expect(differences(before: before, after: now, sent: body(before), newImage: v2), isEmpty);
     });
     test('a value is never shown, it can be a password', () {

@@ -51,6 +51,7 @@ void main() {
       final guest = DockerContainer(id: 'g', names: const ['/g'], image: 'x', state: 'running', status: 'Up',
           labels: const {'com.docker.compose.service': 'g'}, networkNames: const {'container:vpn'});
       expect(names(stackSteps([guest, c('vpn')], StackAction.restart)), [['vpn'], ['g']]);
+      expect(names(stackSteps([guest, c('tunnel', name: 'vpn')], StackAction.restart)), [['vpn'], ['g']]); // by name
     });
     test('ignores what is not there, and nonsense', () {
       expect(names(stackSteps([c('a', needs: 'gone:x:y,,:'), c('b')], StackAction.start)), [['a', 'b']]);

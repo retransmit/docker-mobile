@@ -456,9 +456,164 @@ void main() {
     await update();
     final sent = d.posts.firstWhere((c) => c.path == '/containers/create').body! as Map;
     expect((((sent['NetworkingConfig'] as Map)['EndpointsConfig'] as Map)['shop_back'] as Map)['MacAddress'], isNotNull);
+    use(StatefulDaemon()..networkDriver = 'some/dhcp-plugin');
+    await update();
+    final plugin = d.posts.firstWhere((c) => c.path == '/containers/create').body! as Map;
+    expect((((plugin['NetworkingConfig'] as Map)['EndpointsConfig'] as Map)['shop_back'] as Map)['MacAddress'], isNotNull);
     use(StatefulDaemon()..networkDriver = 'ipvlan');
     await update();
     final other = d.posts.firstWhere((c) => c.path == '/containers/create').body! as Map;
     expect((((other['NetworkingConfig'] as Map)['EndpointsConfig'] as Map)['shop_back'] as Map).keys, isNot(contains('MacAddress')));
+  });
+
+  group('the old one is removed only while the new one runs', () {
+    void crash() => (d.named('web')!['State'] as Map)
+      ..['Status'] = 'exited'
+      ..['Running'] = false
+      ..['ExitCode'] = 9;
+
+    test('it ends while the connection is gone, just before the old one is removed', () async {
+      d = StatefulDaemon();
+      d.onRemove = (id) {
+        // Did the app send this after seeing the new one down?
+        if (id == d.oldId) expect(StatefulDaemon.runs(d.named('web')), isTrue);
+      };
+      n = notifierFor(d, connected: () async {
+        if (d.down) crash();
+        d.down = false;
+        return DockerApiClient(d);
+      });
+      addTearDown(n.dispose);
+      await n.look(d.oldId, 'web');
+      n.addListener((s) {
+        if (s?.step == UpdateStep.removeOld && StatefulDaemon.runs(d.named('web'))) d.down = true;
+      });
+      await n.start();
+      expect(n.state!.phase, UpdatePhase.undone, reason: n.state!.reason);
+      expectUndone();
+    });
+
+    test('"Keep it" while the connection is gone, and it ends meanwhile', () async {
+      d = StatefulDaemon(next: Behaviour.startsForEver);
+      n = notifierFor(d, connected: () async {
+        if (d.down) {
+          n.keepNow();
+          crash();
+        }
+        d.down = false;
+        return DockerApiClient(d);
+      });
+      addTearDown(n.dispose);
+      await n.look(d.oldId, 'web');
+      n.addListener((s) {
+        if (s?.step == UpdateStep.watch && s!.watched.inSeconds == 2) d.down = true;
+      });
+      await n.start();
+      expect(n.state!.phase, UpdatePhase.undone, reason: n.state!.reason);
+      expectUndone();
+    });
+
+    test('it ends after the old one is gone for good: the page says that it does not run', () async {
+      use(StatefulDaemon());
+      d.onRemove = (_) => crash();
+      await update();
+      expect(n.state!.phase, UpdatePhase.done);
+      expect(n.state!.reason, allOf(contains('does not run'), contains('code 9')));
+    });
+  });
+
+  test('a step without an answer ends also when the looks in between fail', () async {
+    d = StatefulDaemon()..givesUpUndone = true;
+    d.onCreated = (c) => d.givesUp['POST /containers/${c['Id']}/start'] = 1000;
+    var asked = 0;
+    n = notifierFor(d, connected: () async {
+      // Every other look finds nobody.
+      asked++;
+      d.down = asked.isEven && d.posts.any((c) => c.path.endsWith('/start'));
+      return DockerApiClient(d);
+    });
+    addTearDown(n.dispose);
+    await n.look(d.oldId, 'web');
+    await n.start();
+    expect(n.state!.phase, UpdatePhase.failed);
+    expect(d.calls.length, lessThan(150));
+  });
+
+  test('a long watch may lose the connection as often as it likes', () async {
+    d = StatefulDaemon(next: Behaviour.startsForEver);
+    n = notifierFor(d, connected: () async {
+      d.down = false;
+      return DockerApiClient(d);
+    });
+    addTearDown(n.dispose);
+    await n.look(d.oldId, 'web');
+    var drops = 0;
+    n.addListener((s) {
+      if (s?.step != UpdateStep.watch || s!.watched.inSeconds != 3) return;
+      if (++drops > 12) return n.keepNow();
+      d.down = true;
+    });
+    await n.start();
+    expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+  });
+
+  test('an old one that restarted by itself some time ago is not in trouble', () async {
+    use(StatefulDaemon()..refuse['POST /containers/create'] = (400, 'bad'));
+    d.named('web')!['RestartCount'] = 7;
+    await update();
+    expect(n.state!.phase, UpdatePhase.undone);
+    expect(n.state!.oldTrouble, isNull);
+  });
+
+  test('a policy that cannot be given back does not keep the old one down', () async {
+    use(StatefulDaemon(next: Behaviour.crashes));
+    d.setPolicy(d.oldId, 'always');
+    n.addListener((s) {
+      if (s?.phase == UpdatePhase.undoing) d.refuseUpdate = d.named('web')?['Image'] == d.v1;
+    });
+    await update();
+    expect(n.state!.phase, UpdatePhase.undone, reason: n.state!.reason);
+    expect(StatefulDaemon.runs(d.named('web')), isTrue);
+    expect(n.state!.reason, contains('restart policy'));
+  });
+
+  test('a dead old one is removed by Finish', () async {
+    use(StatefulDaemon());
+    final first = notifierFor(d, connected: () async => d.down ? null : DockerApiClient(d));
+    addTearDown(first.dispose);
+    await first.look(d.oldId, 'web');
+    first.addListener((s) {
+      if (s?.step == UpdateStep.removeOld) d.down = true;
+    });
+    await first.start();
+    d.down = false;
+    (d.containers[d.oldId]!['State'] as Map)
+      ..['Status'] = 'dead'
+      ..['Running'] = false;
+    await n.resume(oldId: d.oldId, name: 'web', undo: false);
+    expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+    expect(d.containers, hasLength(1));
+  });
+
+  test('an old Docker that calls no policy "" is no reason to go round and round', () async {
+    use(StatefulDaemon());
+    d.setPolicy(d.oldId, '');
+    await update();
+    expect(n.state!.phase, UpdatePhase.done, reason: n.state!.reason);
+    expect(n.state!.reason, isNull);
+  });
+
+  test('a step that Docker accepts but does not do ends', () async {
+    use(StatefulDaemon()..ignoreRenames = true);
+    await update();
+    expect(n.state!.phase, UpdatePhase.failed);
+    expect(n.state!.reason, contains('had no effect'));
+    expect(d.calls.length, lessThan(150));
+  });
+
+  test('a create that is refused says nothing about restart policies', () async {
+    use(StatefulDaemon()..refuse['POST /containers/create'] = (400, 'bad mount'));
+    await update();
+    expect(n.state!.reason, 'bad mount');
   });
 }

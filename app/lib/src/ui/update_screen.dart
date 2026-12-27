@@ -167,7 +167,7 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
         return [
           _Working(switch (run.step) {
             UpdateStep.calmOld || UpdateStep.stopOld || UpdateStep.renameOld => 'Stopping the old container...',
-            UpdateStep.renameNew || UpdateStep.startNew => 'Starting the new container...',
+            UpdateStep.renameNew || UpdateStep.policyNew || UpdateStep.startNew => 'Starting the new container...',
             UpdateStep.watch => 'Watching the new container... ${run.watched.inSeconds} s',
             UpdateStep.removeOld || UpdateStep.done => 'Removing the old container...',
             _ => 'Preparing the new container...',
@@ -209,8 +209,8 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> {
       case UpdatePhase.undone:
         return [
           _Title(Icons.undo, 'The old container is back${run.oldTrouble == null ? '' : ', but does not run'}'),
-          if (run.oldTrouble != null) _Text(run.oldTrouble!),
-          if (run.reason != null) _Text(run.reason!),
+          if (run.oldTrouble != null) _Labelled('The old container', run.oldTrouble!),
+          if (run.reason != null) _Labelled('Why it went back', run.reason!),
           if (run.log.isNotEmpty) _Log(run.log),
           close,
         ];
@@ -256,6 +256,17 @@ class _Text extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: const EdgeInsets.only(bottom: 16), child: SelectableText(text));
+}
+
+class _Labelled extends StatelessWidget {
+  final String label, text;
+  const _Labelled(this.label, this.text);
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        _Text(text),
+      ]);
 }
 
 class _Working extends StatelessWidget {

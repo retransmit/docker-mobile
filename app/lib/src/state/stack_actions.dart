@@ -39,7 +39,8 @@ List<List<DockerContainer>> stackSteps(List<DockerContainer> stack, StackAction 
       // "db:service_started:false,cache:service_healthy:true"
       for (final part in (c.labels['com.docker.compose.depends_on'] ?? '').split(',')) part.split(':').first.trim(),
       for (final other in stack)
-        if (c.networkNames.contains('container:${other.id}')) serviceOf(other),
+        if (c.networkNames.contains('container:${other.id}') || c.networkNames.contains('container:${other.name}'))
+          serviceOf(other),
     ]);
   }
   final steps = <List<DockerContainer>>[];
