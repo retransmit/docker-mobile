@@ -339,4 +339,59 @@ void main() {
       expect(scroll.controller!.offset, greaterThan(1000));
     });
   });
+
+  group('a busy log', () {
+    late StreamController<List<int>> logs;
+    var sent = 0;
+    void send(int n) => logs.add(frame(1, utf8.encode([for (var i = 0; i < n; i++) 'line ${sent++};\n'].join())));
+    Future<void> open(WidgetTester tester) async {
+      sent = 0;
+      logs = StreamController<List<int>>();
+      addTearDown(logs.close);
+      await tester.pumpWidget(_wrap(logsFake()..onStream('/containers/a/logs', (_) => logs.stream)));
+      await tester.pumpAndSettle();
+      send(5000);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('holding a line copies that line, though newer ones push it up', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await open(tester);
+      final press = await tester.startGesture(tester.getCenter(find.textContaining('line 4980;', findRichText: true)));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        send(1);
+        await tester.pump();
+      }
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('line 4980;')), findsOneWidget);
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(copied, 'line 4980;');
+    });
+
+    testWidgets('can be dragged away from its end', (tester) async {
+      await open(tester);
+      final drag = await tester.startGesture(tester.getCenter(find.byType(SuperListView)));
+      for (var i = 0; i < 40; i++) {
+        await drag.moveBy(const Offset(0, 6));
+        send(1);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Newest line'), findsOneWidget);
+      await tester.tap(find.byTooltip('Newest line'));
+      await tester.pumpAndSettle();
+      send(1);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('line ${sent - 1};', findRichText: true), findsOneWidget);
+    });
+  });
 }

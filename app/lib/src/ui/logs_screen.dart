@@ -13,6 +13,7 @@ import '../state/log_wrap_provider.dart';
 import '../state/logs_notifier.dart';
 import '../state/providers.dart';
 import 'widgets/log_line_view.dart';
+import 'widgets/resource_widgets.dart';
 
 class LogsScreen extends ConsumerWidget {
   final String containerId;
@@ -90,13 +91,16 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
       if (n.direction != ScrollDirection.idle) _touched = true;
     } else if (n is ScrollUpdateNotification && _touched) {
       _pin(n.metrics.pixels >= n.metrics.maxScrollExtent - 8);
-    } else if (n is ScrollEndNotification) {
+    } else if (n is ScrollEndNotification && _touched) {
       _touched = false;
+      if (_pinned) WidgetsBinding.instance.addPostFrameCallback((_) => _toNewest());
     }
     return false;
   }
 
   void _toNewest() {
+    // A jump would take the list out of the user's hand.
+    if (_touched) return;
     if (!mounted || !_scroll.hasClients || !_list.isAttached || _list.numberOfItems == 0) return;
     _list.jumpToItem(index: _list.numberOfItems - 1, scrollController: _scroll, alignment: 1);
   }
@@ -122,10 +126,23 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
     });
   }
 
+  /// Where line [seq] is in [lines], which are in the order of their numbers;
+  /// -1 when it is gone.
+  static int _indexOf(List<LogLine> lines, int seq) {
+    var low = 0, high = lines.length - 1;
+    while (low <= high) {
+      final middle = (low + high) >> 1;
+      final found = lines[middle].seq;
+      if (found == seq) return middle;
+      found < seq ? low = middle + 1 : high = middle - 1;
+    }
+    return -1;
+  }
+
   /// Puts line [seq] in the middle, once it is laid out.
   void _show(int seq) => WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scroll.hasClients || !_list.isAttached) return;
-        final index = ref.read(logsProvider(_key)).visibleLines.indexWhere((l) => l.seq == seq);
+        final index = _indexOf(ref.read(logsProvider(_key)).visibleLines, seq);
         if (index < 0 || index >= _list.numberOfItems) return;
         _list.jumpToItem(index: index, scrollController: _scroll, alignment: 0.5);
       });
@@ -181,7 +198,12 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
       context: context,
       showDragHandle: true,
       builder: (sheet) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: MonoText(line.text, maxLines: 3, overflow: TextOverflow.ellipsis,
+                style: Theme.of(sheet).textTheme.bodySmall),
+          ),
           ListTile(
             leading: const Icon(Icons.copy),
             title: const Text('Copy'),
@@ -219,9 +241,16 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
         listController: _list,
         controller: _scroll,
         itemCount: lines.length,
+        // Lines keep their widget while older ones drop out above them, so a
+        // press stays with the line it began on.
+        findChildIndexCallback: (key) {
+          final index = _indexOf(lines, (key as ValueKey<int>).value);
+          return index < 0 ? null : index;
+        },
         itemBuilder: (_, i) {
           final line = lines[i];
           return LogLineView(
+            key: ValueKey(line.seq),
             line: line,
             query: state.search,
             showTimestamp: state.timestamps,
@@ -310,6 +339,7 @@ class _LogsBodyState extends ConsumerState<_LogsBody> {
             child: FloatingActionButton.small(
               tooltip: 'Newest line',
               onPressed: () {
+                _touched = false; // it can still be rolling
                 _pin(true);
                 _toNewest();
               },

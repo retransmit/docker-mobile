@@ -30,7 +30,9 @@ final containerActionsProvider = StateNotifierProvider<ContainerActions, Map<Str
   return ContainerActions();
 });
 
-/// Whether [image] is named like the agent this app may be connected through.
-/// The app cannot know for certain which container that is.
-bool looksLikeAgent(String image) =>
+/// Whether a container looks like the agent this app may be connected through;
+/// the app cannot know for certain which one that is. The label tells it when
+/// the image has another name, or lost its name because a newer one was pulled.
+bool looksLikeAgent(String image, [Map<String, String> labels = const {}]) =>
+    labels['org.opencontainers.image.title'] == 'docker-mobile-agent' ||
     image.split('@').first.split('/').last.split(':').first == 'docker-mobile-agent';

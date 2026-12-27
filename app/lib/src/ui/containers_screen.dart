@@ -35,6 +35,10 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
   /// the only way to keep it true is to ask again.
   late final Timer _refresh;
 
+  /// The last refresh was the timer's. When that fails the list stays: nobody
+  /// asked for it.
+  bool _quiet = false;
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +47,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
           ref.read(sessionProvider).isLive &&
           (ModalRoute.of(context)?.isCurrent ?? true) &&
           !ref.read(containersProvider).isLoading) {
+        _quiet = true;
         ref.invalidate(containersProvider);
       }
     });
@@ -54,9 +59,14 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
     super.dispose();
   }
 
+  void _again() {
+    _quiet = false;
+    ref.invalidate(containersProvider);
+  }
+
   Future<void> _reload() async {
     try {
-      ref.invalidate(containersProvider);
+      _again();
       await ref.read(containersProvider.future);
     } catch (_) {}
   }
@@ -71,7 +81,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh', icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(containersProvider),
+            onPressed: _again,
           ),
         ],
       ),
@@ -85,11 +95,12 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         child: containers.when(
+          skipError: _quiet,
           loading: () => const SkeletonList(key: ValueKey('loading')),
           error: (e, _) => RefreshIndicator(
             key: const ValueKey('error'),
             onRefresh: _reload,
-            child: ErrorView(error: e, scrollable: true, onRetry: () => ref.invalidate(containersProvider), busy: containers.isRefreshing),
+            child: ErrorView(error: e, scrollable: true, onRetry: _again, busy: containers.isRefreshing),
           ),
           data: (list) => KeyedSubtree(
             key: const ValueKey('data'),
@@ -106,14 +117,14 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
                       ],
                     ),
                   )
-                : _list(list),
+                : _list(list, stale: containers.hasError),
           ),
         ),
       ),
     );
   }
 
-  Widget _list(List<DockerContainer> list) {
+  Widget _list(List<DockerContainer> list, {required bool stale}) {
     final query = ref.watch(listQueryProvider(_listKey));
     final view = buildContainerView(list,
         search: query.search, filter: ContainerFilter.values[query.filter], folded: ref.watch(foldedStacksProvider));
@@ -123,6 +134,15 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
         labels: const ['All', 'Running', 'Stopped', 'Problems'],
         counts: [for (final f in ContainerFilter.values) view.counts[f]!],
       ),
+      if (stale)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(children: [
+            Icon(Icons.sync_problem, size: 16),
+            SizedBox(width: 8),
+            Expanded(child: Text('Could not refresh the list')),
+          ]),
+        ),
       Expanded(
         child: RefreshIndicator(
           onRefresh: _reload,

@@ -409,4 +409,34 @@ void main() {
       expect(reads, 1);
     });
   });
+
+  testWidgets('a refresh nobody asked for that fails keeps the list and says so', (tester) async {
+    var reads = 0;
+    final session = StubSession(SessionState(status: SessionStatus.connected, transport: FakeTransport(), sessionId: 1));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sessionProvider.overrideWith((ref) => session),
+        containersProvider.overrideWith((ref) async {
+          if (++reads > 1 && reads < 4) throw const DockerError(DockerErrorKind.network, 'down');
+          return many;
+        }),
+      ],
+      child: const MaterialApp(home: ContainersScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.byType(ErrorView), findsNothing);
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('Could not refresh the list'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Refresh')); // asked for: the error is the answer
+    await tester.pumpAndSettle();
+    expect(find.byType(ErrorView), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('Could not refresh the list'), findsNothing);
+  });
 }

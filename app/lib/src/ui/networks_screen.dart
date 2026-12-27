@@ -28,7 +28,7 @@ class NetworksScreen extends ConsumerWidget {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetworkCreateSheet())),
           )),
           WriteGate(child: IconButton(tooltip: 'Prune', icon: const Icon(Icons.cleaning_services), onPressed: () => _prune(context, ref))),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(networksProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshResources(ref, networksProvider)),
         ],
       ),
       body: ResourceList(

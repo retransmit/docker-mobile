@@ -20,10 +20,21 @@ Future<bool> runContainerAction(BuildContext context, String id, Future<void> Fu
   final messenger = ScaffoldMessenger.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
   try {
-    await container.read(containerActionsProvider.notifier).run(id, doing, action);
-    messenger.showSnackBar(SnackBar(content: Text(done)));
-    container.invalidate(containersProvider);
-    if (!removes) container.invalidate(containerDetailProvider(id));
+    await container.read(containerActionsProvider.notifier).run(id, doing, () async {
+      await action();
+      messenger.showSnackBar(SnackBar(content: Text(done)));
+      container.invalidate(containersProvider);
+      if (removes) return;
+      container.invalidate(containerDetailProvider(id));
+      // It stays under way until the screens know the new state; the old one
+      // would show again in between.
+      try {
+        await Future.wait([
+          if (container.exists(containersProvider)) container.read(containersProvider.future),
+          if (container.exists(containerDetailProvider(id))) container.read(containerDetailProvider(id).future),
+        ]).timeout(const Duration(seconds: 5));
+      } catch (_) {} // the screens show that themselves
+    });
     return true;
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text('Failed: $e')));
@@ -32,9 +43,9 @@ Future<bool> runContainerAction(BuildContext context, String id, Future<void> Fu
 }
 
 /// Asks before something that would cut the app's own connection. True at
-/// once for any image that is not the agent's.
-Future<bool> confirmIfAgent(BuildContext context, {required String image, required String verb}) async {
-  if (!looksLikeAgent(image)) return true;
+/// once for any container that is not the agent.
+Future<bool> confirmIfAgent(BuildContext context, {required String image, required Map<String, String> labels, required String verb}) async {
+  if (!looksLikeAgent(image, labels)) return true;
   final ending = switch (verb) {
     'Restart' => '',
     'Pause' => ' A paused agent can only be unpaused on the server.',
@@ -125,18 +136,15 @@ Future<void> showContainerSheet(BuildContext context, WidgetRef ref, DockerConta
     await runContainerAction(context, c.id, () => action(client), doing: doing, done: done);
   }
 
-  // An image that was updated since loses its name in the list; the label
-  // stays with the container.
-  final image = c.labels['org.opencontainers.image.title'] == 'docker-mobile-agent' ? 'docker-mobile-agent' : c.image;
   switch (choice) {
     case _Choice.start:
       await run((client) => client.startContainer(c.id), 'Starting...', 'Started');
     case _Choice.stop:
-      if (await confirmIfAgent(context, image: image, verb: 'Stop') && context.mounted) {
+      if (await confirmIfAgent(context, image: c.image, labels: c.labels, verb: 'Stop') && context.mounted) {
         await run((client) => client.stopContainer(c.id), 'Stopping...', 'Stopped');
       }
     case _Choice.restart:
-      if (await confirmIfAgent(context, image: image, verb: 'Restart') && context.mounted) {
+      if (await confirmIfAgent(context, image: c.image, labels: c.labels, verb: 'Restart') && context.mounted) {
         await run((client) => client.restartContainer(c.id), 'Restarting...', 'Restarted');
       }
     case _Choice.unpause:

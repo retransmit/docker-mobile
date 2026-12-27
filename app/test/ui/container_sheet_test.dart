@@ -28,7 +28,7 @@ class _Daemon extends FakeTransport {
           jsonEncode({
             'Id': id,
             'Name': '/$id',
-            'Config': {'Image': e['Image']},
+            'Config': {'Image': e['Image'], 'Labels': e['Labels']},
             'State': {'Status': e['State'], 'Running': e['State'] != 'exited', 'Paused': e['State'] == 'paused'},
           }),
           200);
@@ -243,5 +243,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(d.posts, hasLength(1));
     });
+  });
+
+  testWidgets('the row goes from "Stopping..." to the new state, with nothing in between', (tester) async {
+    final d = _Daemon([_c('web')])..gate = Completer();
+    await _pump(tester, d);
+    await tester.longPress(find.text('web'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    d.list = [_c('web', state: 'exited')];
+    d.gate!.complete();
+    for (var i = 0; i < 20 && find.text('exited').evaluate().isEmpty; i++) {
+      expect(find.text('running'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(find.text('exited'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Stopping...'), findsNothing);
+  });
+
+  testWidgets('the detail screen knows the agent by its label too', (tester) async {
+    final d = _Daemon([
+      _c('mine', image: 'my-agent:local', labels: {'org.opencontainers.image.title': 'docker-mobile-agent'}),
+    ]);
+    await _pump(tester, d, home: const ContainerDetailScreen(containerId: 'mine', containerName: 'mine'));
+    for (final verb in ['Stop', 'Kill']) {
+      await tester.tap(find.text(verb));
+      await tester.pumpAndSettle();
+      expect(find.text('$verb the agent?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+    expect(d.posts, isEmpty);
   });
 }

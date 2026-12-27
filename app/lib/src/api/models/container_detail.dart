@@ -49,6 +49,7 @@ class ContainerDetail {
   final String id;
   final String name;
   final String image;
+  final Map<String, String> labels;
   final String command;
   final String created;
   final ContainerStateInfo state;
@@ -62,6 +63,7 @@ class ContainerDetail {
     required this.id,
     required this.name,
     required this.image,
+    this.labels = const {},
     required this.command,
     required this.created,
     required this.state,
@@ -83,6 +85,7 @@ class ContainerDetail {
       id: json['Id'] as String? ?? '',
       name: rawName.startsWith('/') ? rawName.substring(1) : rawName,
       image: config['Image'] as String? ?? '',
+      labels: (config['Labels'] as Map?)?.map((k, v) => MapEntry('$k', '${v ?? ''}')) ?? const {},
       command: cmd.join(' '),
       created: json['Created'] as String? ?? '',
       state: ContainerStateInfo.fromJson(stateObj),

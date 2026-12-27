@@ -136,4 +136,21 @@ void main() {
     expect(find.byType(ListTile), findsOneWidget);
     expect(find.text('redis:7'), findsOneWidget);
   });
+
+  for (final (what, screen) in const [('images', ImagesScreen()), ('volumes', VolumesScreen()), ('networks', NetworksScreen())]) {
+    testWidgets('refreshing the $what also reads again who uses them', (tester) async {
+      final t = _daemon(containers: false);
+      await _pump(tester, screen, t);
+      bool usable() => tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)).last.onSelected != null;
+      expect(usable(), isFalse);
+      t.onGet('/containers/json', (_) => jsonResponse([]));
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(usable(), isTrue);
+      t.onGet('/containers/json', (_) => http.Response('{"message":"no"}', 500));
+      await tester.fling(find.byType(ListTile).first, const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(usable(), isFalse);
+    });
+  }
 }

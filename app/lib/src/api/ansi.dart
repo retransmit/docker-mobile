@@ -91,6 +91,20 @@ class StyledRun {
 class AnsiParser {
   AnsiStyle _style = AnsiStyle.plain;
 
+  // The line that is being read.
+  final _text = StringBuffer();
+  var _runs = <StyledRun>[];
+
+  /// The cursor is back at the start of the line. What is there stays until
+  /// something is written over it, so a line's end changes nothing.
+  bool _returned = false;
+
+  void _clear() {
+    _text.clear();
+    _runs = [];
+    _returned = false;
+  }
+
   static final _control = RegExp('[\x00-\x08\x0a-\x1f\x7f-\x9f]');
 
   static const _esc = 0x1b, _bel = 0x07;
@@ -104,33 +118,12 @@ class AnsiParser {
         runs: raw.isEmpty || _style == AnsiStyle.plain ? const [] : [StyledRun(0, raw.length, _style)],
       );
     }
-    final text = StringBuffer();
-    final runs = <StyledRun>[];
-    // A carriage return goes back to the start of the line. What is there
-    // stays until something is written over it, so a line's end changes nothing.
-    var returned = false;
-
-    void write(int from, int to) {
-      if (returned) {
-        text.clear();
-        runs.clear();
-        returned = false;
-      }
-      final start = text.length;
-      text.write(raw.substring(from, to));
-      if (_style == AnsiStyle.plain) return;
-      if (runs.isNotEmpty && runs.last.end == start && runs.last.style == _style) {
-        runs.last = StyledRun(runs.last.start, text.length, _style);
-      } else {
-        runs.add(StyledRun(start, text.length, _style));
-      }
-    }
-
+    _clear();
     var i = 0;
     while (i < raw.length) {
       final next = raw.indexOf(_control, i);
       final stop = next < 0 ? raw.length : next;
-      if (stop > i) write(i, stop);
+      if (stop > i) _write(raw.substring(i, stop));
       if (next < 0) break;
       final c = raw.codeUnitAt(next);
       if (c == _esc) {
@@ -138,11 +131,23 @@ class AnsiParser {
       } else if (c == 0x9b) {
         i = _csi(raw, next + 1);
       } else {
-        if (c == 0x0d) returned = true;
+        if (c == 0x0d) _returned = true;
         i = next + 1;
       }
     }
-    return (text: text.toString(), runs: runs);
+    return (text: _text.toString(), runs: _runs);
+  }
+
+  void _write(String part) {
+    if (_returned) _clear();
+    final start = _text.length;
+    _text.write(part);
+    if (_style == AnsiStyle.plain) return;
+    if (_runs.isNotEmpty && _runs.last.end == start && _runs.last.style == _style) {
+      _runs.last = StyledRun(_runs.last.start, _text.length, _style);
+    } else {
+      _runs.add(StyledRun(start, _text.length, _style));
+    }
   }
 
   /// Skips the sequence that starts after the ESC before [i] and returns
@@ -166,7 +171,8 @@ class AnsiParser {
     return i < raw.length && _within(raw, i, 0x30, 0x7e) ? i + 1 : i;
   }
 
-  /// `ESC [`, parameters, one letter. Only `m` means something here.
+  /// `ESC [`, parameters, one letter. `m` is a style; `G` and `K` are how
+  /// spinners go back to the start of a line and clear it.
   int _csi(String raw, int start) {
     var i = start;
     while (i < raw.length && _within(raw, i, 0x30, 0x3f)) {
@@ -179,8 +185,15 @@ class AnsiParser {
     }
     // Cut short, or broken by something else: that is text again.
     if (i >= raw.length || !_within(raw, i, 0x40, 0x7e)) return i;
-    if (raw.codeUnitAt(i) == 0x6d && i == intermediates && !parameters.contains(RegExp('[<=>?]'))) {
-      _apply(parameters);
+    if (i == intermediates && !parameters.contains(RegExp('[<=>?]'))) {
+      switch (raw[i]) {
+        case 'm':
+          _apply(parameters);
+        case 'G' when const {'', '0', '1'}.contains(parameters):
+          _returned = true;
+        case 'K' when parameters == '2' || _returned && const {'', '0'}.contains(parameters):
+          _clear();
+      }
     }
     return i + 1;
   }

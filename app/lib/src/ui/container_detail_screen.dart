@@ -86,7 +86,7 @@ class _Body extends ConsumerWidget {
     // short with Kill.
     VoidCallback? idle(VoidCallback f) => doing.isEmpty ? f : null;
     Future<bool> agreed(String verb) async =>
-        await confirmIfAgent(context, image: detail.image, verb: verb) && context.mounted;
+        await confirmIfAgent(context, image: detail.image, labels: detail.labels, verb: verb) && context.mounted;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -193,7 +193,7 @@ class _Body extends ConsumerWidget {
                   onPressed: doing.any((d) => d != 'Stopping...' && d != 'Restarting...')
                       ? null
                       : () async {
-                          final agent = looksLikeAgent(detail.image);
+                          final agent = looksLikeAgent(detail.image, detail.labels);
                           if (agent ? await agreed('Kill') : await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.')) {
                             if (!context.mounted) return;
                             HapticFeedback.mediumImpact();

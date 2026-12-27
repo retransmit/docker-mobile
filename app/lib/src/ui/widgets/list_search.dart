@@ -109,20 +109,23 @@ class FilterChips extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chosen = enabled ? ref.watch(listQueryProvider(listKey).select((q) => q.filter)) : 0;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Row(children: [
-        for (final (i, label) in labels.indexed)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              label: Text(counts == null ? label : '$label ${counts![i]}'),
-              selected: i == chosen,
-              onSelected: enabled || i == 0 ? (_) => ref.read(listQueryProvider(listKey).notifier).filter(i) : null,
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Row(children: [
+          for (final (i, label) in labels.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(counts == null ? label : '$label ${counts![i]}'),
+                selected: i == chosen,
+                onSelected: enabled || i == 0 ? (_) => ref.read(listQueryProvider(listKey).notifier).filter(i) : null,
+              ),
             ),
-          ),
-      ]),
+        ]),
+      ),
     );
   }
 }

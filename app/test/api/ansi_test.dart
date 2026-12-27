@@ -69,7 +69,7 @@ void main() {
 
   test('everything else that is no text leaves nothing', () {
     for (final junk in [
-      '\x1b[2K', '\x1b[1A', '\x1b[?25l', '\x1b[10;20H', '\x1b[>4;2m', '\x1b[ q', // cursor and modes
+      '\x1b[1A', '\x1b[?25l', '\x1b[10;20H', '\x1b[>4;2m', '\x1b[ q', // cursor and modes
       '\x1b]0;title\x07', '\x1b]0;title\x1b\\', '\x1bPq#0\x1b\\', '\x1b_x\x1b\\', // titles and the like
       '\x1b(B', '\x1b=', '\x1b7', '\x1bM', '\x9b31;0m', '\x07', '\x08', '\x00', '\x7f',
     ]) {
@@ -105,5 +105,14 @@ void main() {
     one('\x1b[' * 50000);
     one('\x1b]' * 50000);
     expect(watch.elapsedMilliseconds, lessThan(1500));
+  });
+
+  test('spinners that go back with a cursor code show their last state', () {
+    expect(one('a loading\x1b[2K\x1b[1Gb loading\x1b[2K\x1b[Gdone').text, 'done');
+    expect(one('50%\x1b[0G100%').text, '100%');
+    expect(one('progress 50%\r\x1b[K').text, '');
+    expect(one('progress 50%\r\x1b[Kdone').text, 'done');
+    expect(one('match\x1b[K here').text, 'match here'); // grep: clears only what follows
+    expect(one('a\x1b[5Gb').text, 'ab');
   });
 }

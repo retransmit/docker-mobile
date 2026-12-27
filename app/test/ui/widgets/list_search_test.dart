@@ -90,4 +90,9 @@ void main() {
     expect(container.read(listQueryProvider(_key)).search, '');
     expect(find.text('Things'), findsOneWidget);
   });
+
+  testWidgets('chips that need less than the width begin at the left', (tester) async {
+    await _pump(tester);
+    expect(tester.getTopLeft(find.byType(ChoiceChip).first).dx, 16);
+  });
 }

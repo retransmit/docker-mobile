@@ -36,7 +36,7 @@ class ImagesScreen extends ConsumerWidget {
             icon: const Icon(Icons.cleaning_services),
             onPressed: () => _prune(context, ref),
           )),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(imagesProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshResources(ref, imagesProvider)),
         ],
       ),
       body: ResourceList(

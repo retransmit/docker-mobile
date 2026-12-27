@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/providers.dart';
 import '../../state/usage.dart';
 import 'error_view.dart';
 import 'list_search.dart';
 import 'skeletons.dart';
+
+/// Reads [provider] again, and the containers with it: they say what is in use.
+void refreshResources(WidgetRef ref, ProviderOrFamily provider) {
+  ref.invalidate(provider);
+  ref.invalidate(containersProvider);
+}
 
 /// The body of a list whose things containers can use: images, volumes and
 /// networks. Loading, errors, pulling to refresh, search, and the chips
@@ -42,7 +49,7 @@ class ResourceList<T> extends ConsumerWidget {
     final items = ref.watch(provider);
     Future<void> reload() async {
       try {
-        ref.invalidate(provider);
+        refreshResources(ref, provider);
         await ref.read(provider.future);
       } catch (_) {}
     }
@@ -54,7 +61,7 @@ class ResourceList<T> extends ConsumerWidget {
         error: (e, _) => RefreshIndicator(
           key: const ValueKey('error'),
           onRefresh: reload,
-          child: ErrorView(error: e, scrollable: true, onRetry: () => ref.invalidate(provider), busy: items.isRefreshing),
+          child: ErrorView(error: e, scrollable: true, onRetry: () => refreshResources(ref, provider), busy: items.isRefreshing),
         ),
         data: (list) => KeyedSubtree(
           key: const ValueKey('data'),
