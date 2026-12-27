@@ -14,6 +14,7 @@ import 'widgets/error_view.dart';
 import 'widgets/list_search.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
+import 'widgets/stack_sheet.dart';
 import 'widgets/write_gate.dart';
 
 const _listKey = 'containers';
@@ -160,6 +161,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
                     final StackHeader header => StackHeaderRow(
                         header: header,
                         onTap: () => _toggle(header.name),
+                        onActions: () => showStackSheet(context, ref, header.name),
                       ),
                     ContainerItem(:final container, :final inStack) => ContainerRow(
                         key: ValueKey(container.id),

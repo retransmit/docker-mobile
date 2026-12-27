@@ -23,17 +23,11 @@ Future<bool> runContainerAction(BuildContext context, String id, Future<void> Fu
     await container.read(containerActionsProvider.notifier).run(id, doing, () async {
       await action();
       messenger.showSnackBar(SnackBar(content: Text('$name: $done')));
-      container.invalidate(containersProvider);
-      if (removes) return;
-      container.invalidate(containerDetailProvider(id));
-      // It stays under way until the screens know the new state; the old one
-      // would show again in between.
-      try {
-        await Future.wait([
-          if (container.exists(containersProvider)) container.read(containersProvider.future),
-          if (container.exists(containerDetailProvider(id))) container.read(containerDetailProvider(id).future),
-        ]).timeout(const Duration(seconds: 5));
-      } catch (_) {} // the screens show that themselves
+      if (removes) {
+        container.invalidate(containersProvider);
+      } else {
+        await refreshContainer(container, id);
+      }
     });
     return true;
   } catch (e) {

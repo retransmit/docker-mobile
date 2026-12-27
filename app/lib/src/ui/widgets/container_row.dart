@@ -30,11 +30,13 @@ class AttentionHeaderRow extends StatelessWidget {
   }
 }
 
-/// The line above the containers of a Compose stack; touching it folds them.
+/// The line above the containers of a Compose stack. Touching it folds them;
+/// holding it, or its button, opens what can be done with all of them.
 class StackHeaderRow extends StatelessWidget {
   final StackHeader header;
   final VoidCallback onTap;
-  const StackHeaderRow({super.key, required this.header, required this.onTap});
+  final VoidCallback onActions;
+  const StackHeaderRow({super.key, required this.header, required this.onTap, required this.onActions});
 
   @override
   Widget build(BuildContext context) {
@@ -50,8 +52,9 @@ class StackHeaderRow extends StatelessWidget {
       expanded: !header.folded,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onActions,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
           child: Row(children: [
             Icon(Icons.layers_outlined, size: 20, color: scheme.primary),
             const SizedBox(width: 12),
@@ -63,6 +66,11 @@ class StackHeaderRow extends StatelessWidget {
               ]),
             ),
             Icon(header.folded ? Icons.expand_more : Icons.expand_less, color: scheme.onSurfaceVariant),
+            IconButton(
+              tooltip: 'Actions for ${header.name}',
+              icon: const Icon(Icons.more_vert),
+              onPressed: onActions,
+            ),
           ]),
         ),
       ),

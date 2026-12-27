@@ -30,6 +30,20 @@ final containerActionsProvider = StateNotifierProvider<ContainerActions, Map<Str
   return ContainerActions();
 });
 
+/// Reads the list and the details of container [id] again and waits for them,
+/// for a short while. An action stays under way until then; the old state
+/// would show again in between.
+Future<void> refreshContainer(ProviderContainer container, String id) async {
+  try {
+    container.invalidate(containersProvider);
+    container.invalidate(containerDetailProvider(id));
+    await Future.wait([
+      if (container.exists(containersProvider)) container.read(containersProvider.future),
+      if (container.exists(containerDetailProvider(id))) container.read(containerDetailProvider(id).future),
+    ]).timeout(const Duration(seconds: 5));
+  } catch (_) {} // the screens show that themselves
+}
+
 /// Whether a container looks like the agent this app may be connected through;
 /// the app cannot know for certain which one that is. The label tells it when
 /// the image has another name, or lost its name because a newer one was pulled.
