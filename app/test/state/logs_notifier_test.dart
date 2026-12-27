@@ -44,15 +44,6 @@ void main() {
     n.dispose();
   });
 
-  test('search filters visible lines', () async {
-    final client = DockerApiClient(chunksFake([frame(1, utf8.encode('apple\nbanana\n'))]));
-    final n = LogsNotifier(() => client, 'a', false);
-    await pumpEventQueue();
-    n.setSearch('ban');
-    expect(n.state.visibleLines.map((l) => l.text).toList(), ['banana']);
-    n.dispose();
-  });
-
   test('caps the buffer at kLogBufferCap lines', () async {
     final many = '${List.generate(kLogBufferCap + 10, (i) => 'line$i').join('\n')}\n';
     final client = DockerApiClient(chunksFake([frame(1, utf8.encode(many))]));
@@ -631,6 +622,129 @@ void main() {
       final n = await shown([frame(1, utf8.encode('${ts(1)} line\r\n${ts(2)} 10%\r50%\r100%\n'))]);
       expect(n.state.lines.map((l) => l.text), ['line', '100%']);
       expect(n.snapshot(), 'line\n100%');
+    });
+  });
+
+  group('matches', () {
+    late StreamController<List<int>> logs;
+    late LogsNotifier n;
+    setUp(() async {
+      logs = StreamController<List<int>>();
+      n = LogsNotifier(() => DockerApiClient(FakeTransport.streaming(logs.stream)), 'a', false);
+      await pumpEventQueue();
+    });
+    tearDown(() => n.dispose());
+    Future<void> send(Iterable<String> lines) async {
+      logs.add(frame(1, utf8.encode('${lines.join('\n')}\n')));
+      await pumpEventQueue();
+    }
+
+    String? currentText() {
+      final c = n.state.current;
+      if (c == null) return null;
+      final m = n.state.matches[c];
+      return n.state.lines.firstWhere((l) => l.seq == m.seq).text;
+    }
+
+    test('a search keeps every line and starts at the newest match', () async {
+      await send(['Error one', 'fine', 'an error and an ERROR']);
+      n.setSearch('error');
+      expect(n.state.visibleLines, hasLength(3));
+      expect(n.state.matches.map((m) => (m.seq, m.start, m.end)), [(0, 0, 5), (2, 3, 8), (2, 16, 21)]);
+      expect(n.state.current, 2);
+    });
+
+    test('previous and next go round at the ends', () async {
+      await send(['a1', 'a2', 'a3']);
+      n.setSearch('a');
+      n.nextMatch();
+      expect(n.state.current, 0);
+      n.previousMatch();
+      expect(n.state.current, 2);
+      n.previousMatch();
+      expect(n.state.current, 1);
+    });
+
+    test('nothing found, and then something', () async {
+      await send(['a']);
+      n.setSearch('b');
+      expect((n.state.matches.length, n.state.current), (0, null));
+      n.nextMatch();
+      n.previousMatch();
+      expect(n.state.current, isNull);
+      await send(['b']);
+      expect((n.state.matches.length, n.state.current), (1, 0));
+      n.setSearch('');
+      expect((n.state.matches.length, n.state.current), (0, null));
+    });
+
+    test('only the matching lines, when asked for', () async {
+      await send(['apple', 'banana', 'cherry']);
+      n.setSearch('an');
+      n.setOnlyMatches(true);
+      expect(n.state.visibleLines.map((l) => l.text), ['banana']); // once, though it matches twice
+      n.setSearch('');
+      expect(n.state.visibleLines, hasLength(3));
+    });
+
+    test('lines that arrive raise the count and keep the current match', () async {
+      await send(['m1', 'm2', 'm3']);
+      n.setSearch('m');
+      n.previousMatch();
+      await send(['m4', 'x', 'm5']);
+      expect(n.state.matches, hasLength(5));
+      expect(currentText(), 'm2');
+    });
+
+    test('old lines that drop out: the same match, then the nearest later one, then none', () async {
+      await send(['m1', 'm2', for (var i = 0; i < kLogBufferCap - 3; i++) 'x', 'm3']);
+      n.setSearch('m');
+      n.previousMatch(); // m2
+      await send(['x']);
+      expect((n.state.matches.length, currentText()), (2, 'm2'));
+      await send(['x']);
+      expect((n.state.matches.length, currentText()), (1, 'm3'));
+      await send([for (var i = 0; i < kLogBufferCap; i++) 'x']);
+      expect((n.state.matches.length, n.state.current), (0, null));
+    });
+
+    test('while someone reads further up, old lines stay for longer', () async {
+      n.setHolding(true);
+      await send([for (var i = 0; i < kLogBufferCap + 10; i++) 'line$i']);
+      expect(n.state.lines.first.text, 'line0');
+      await send([for (var i = 0; i < 2 * kLogBufferCap; i++) 'more$i']);
+      expect(n.state.lines, hasLength(2 * kLogBufferCap)); // but not for ever
+      n.setSearch('more');
+      n.setHolding(false);
+      expect(n.state.lines, hasLength(kLogBufferCap));
+      expect(n.state.matches, hasLength(kLogBufferCap));
+    });
+
+    test('a full buffer with a search is quick to add to', () async {
+      await send([for (var i = 0; i < kLogBufferCap; i++) 'an error in line $i that is about as long as most lines are']);
+      n.setSearch('error');
+      final watch = Stopwatch()..start();
+      for (var i = 0; i < 1000; i++) {
+        logs.add(frame(1, utf8.encode('another error $i\n')));
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(watch.elapsedMilliseconds, lessThan(1000));
+      expect(n.state.lines.last.text, 'another error 999');
+      expect(n.state.matches, hasLength(kLogBufferCap));
+    });
+
+    test('a new tail forgets the matches of the old lines', () async {
+      var opens = 0;
+      final again = FakeTransport()
+        ..onStream('/containers/a/logs', (_) => Stream.value(frame(1, utf8.encode(++opens == 1 ? 'm1\nm2\n' : 'x\nm3\n'))));
+      final other = LogsNotifier(() => DockerApiClient(again), 'a', false);
+      addTearDown(other.dispose);
+      await pumpEventQueue();
+      other.setSearch('m');
+      other.setTail(100);
+      expect((other.state.matches.length, other.state.current), (0, null));
+      await pumpEventQueue();
+      expect((other.state.matches.length, other.state.current), (1, 0));
     });
   });
 }

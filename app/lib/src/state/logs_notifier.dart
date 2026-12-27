@@ -10,6 +10,7 @@ import '../api/models/log_line.dart';
 import '../api/stdcopy.dart';
 import '../api/timestamps.dart';
 import '../session/reconnect_policy.dart';
+import 'log_search.dart';
 import 'providers.dart';
 import 'stream_supervisor.dart';
 
@@ -23,6 +24,15 @@ class LogsState {
   final bool timestamps;
   final int? tail;
   final String search;
+
+  /// Every place in [lines] that holds [search], the oldest first.
+  final List<LogMatch> matches;
+
+  /// The match that was stepped to, as an index into [matches].
+  final int? current;
+
+  /// Leaves out the lines without a match.
+  final bool onlyMatches;
   final LogsStatus status;
   final String? error;
 
@@ -32,14 +42,17 @@ class LogsState {
     this.timestamps = false,
     this.tail,
     this.search = '',
+    this.matches = const [],
+    this.current,
+    this.onlyMatches = false,
     this.status = LogsStatus.streaming,
     this.error,
   });
 
   List<LogLine> get visibleLines {
-    if (search.isEmpty) return lines;
-    final q = search.toLowerCase();
-    return lines.where((l) => l.text.toLowerCase().contains(q)).toList();
+    if (search.isEmpty || !onlyMatches) return lines;
+    final hits = {for (final m in matches) m.seq};
+    return lines.where((l) => hits.contains(l.seq)).toList();
   }
 
   LogsState copyWith({
@@ -49,6 +62,9 @@ class LogsState {
     int? tail,
     bool clearTail = false,
     String? search,
+    List<LogMatch>? matches,
+    int? Function()? current,
+    bool? onlyMatches,
     LogsStatus? status,
     String? error,
     bool clearError = false,
@@ -59,6 +75,9 @@ class LogsState {
       timestamps: timestamps ?? this.timestamps,
       tail: clearTail ? null : (tail ?? this.tail),
       search: search ?? this.search,
+      matches: matches ?? this.matches,
+      current: current == null ? this.current : current(),
+      onlyMatches: onlyMatches ?? this.onlyMatches,
       status: status ?? this.status,
       error: clearError ? null : (error ?? this.error),
     );
@@ -79,6 +98,11 @@ class LogsNotifier extends StateNotifier<LogsState> {
   final Map<LogStream, AnsiParser> _styles = {};
   int _seq = 0;
   final List<LogLine> _buf = <LogLine>[];
+  final List<LogMatch> _matches = [];
+
+  /// Someone reads further up: old lines stay for longer, because each one
+  /// that goes moves the text under their eyes.
+  bool _holding = false;
 
   /// Epoch nanoseconds of the newest line received; the resume point.
   int? _cursor;
@@ -142,14 +166,47 @@ class LogsNotifier extends StateNotifier<LogsState> {
       final line = _toLine(chunk.source, p);
       if (line != null) {
         _buf.add(line);
+        _find(line);
         added = true;
       }
     }
-    if (!added) return;
-    if (_buf.length > kLogBufferCap) {
-      _buf.removeRange(0, _buf.length - kLogBufferCap);
+    if (added) _trim();
+  }
+
+  void _find(LogLine line) {
+    for (final start in matchesIn(line.text, state.search)) {
+      _matches.add(LogMatch(line.seq, start, start + state.search.length));
     }
-    state = state.copyWith(lines: _buf);
+  }
+
+  /// Drops the oldest lines beyond the limit, and their matches. The current
+  /// match stays the same one; when it goes, the next one takes its place.
+  void _trim() {
+    final cap = _holding ? 2 * kLogBufferCap : kLogBufferCap;
+    var current = state.current;
+    if (_buf.length > cap) {
+      _buf.removeRange(0, _buf.length - cap);
+      final first = _buf.first.seq;
+      var gone = 0;
+      while (gone < _matches.length && _matches[gone].seq < first) {
+        gone++;
+      }
+      _matches.removeRange(0, gone);
+      if (current != null) current = current > gone ? current - gone : 0;
+    }
+    if (_matches.isEmpty) {
+      current = null;
+    } else {
+      current ??= _matches.length - 1;
+    }
+    state = state.copyWith(lines: _buf, matches: _matches, current: () => current);
+  }
+
+  /// Whether to keep old lines for longer (up to twice as many).
+  void setHolding(bool value) {
+    if (value == _holding) return;
+    _holding = value;
+    if (!value) _trim();
   }
 
   /// Splits the daemon's leading RFC3339Nano timestamp off [raw]. Returns
@@ -260,7 +317,8 @@ class LogsNotifier extends StateNotifier<LogsState> {
     _repeats = 0;
     _buf.clear();
     _styles.clear();
-    state = state.copyWith(tail: value, clearTail: value == null, lines: _buf);
+    _matches.clear();
+    state = state.copyWith(tail: value, clearTail: value == null, lines: _buf, matches: _matches, current: () => null);
     if (_live) {
       _supervisor.retry();
     } else {
@@ -268,7 +326,27 @@ class LogsNotifier extends StateNotifier<LogsState> {
     }
   }
 
-  void setSearch(String value) => state = state.copyWith(search: value);
+  /// Finds [value] in every line and goes to the newest match.
+  void setSearch(String value) {
+    state = state.copyWith(search: value);
+    _matches.clear();
+    _buf.forEach(_find);
+    state = state.copyWith(matches: _matches, current: () => _matches.isEmpty ? null : _matches.length - 1);
+  }
+
+  void setOnlyMatches(bool value) => state = state.copyWith(onlyMatches: value);
+
+  /// The next newer match, and after the last one the first.
+  void nextMatch() => _step(1);
+
+  /// The next older match, and after the first one the last.
+  void previousMatch() => _step(-1);
+
+  void _step(int by) {
+    final current = state.current;
+    if (current == null) return;
+    state = state.copyWith(current: () => (current + by) % _matches.length);
+  }
 
   /// Reopens now, continuing from the last line received. Ignored while the
   /// session is away: the stream restarts by itself when it returns, if the

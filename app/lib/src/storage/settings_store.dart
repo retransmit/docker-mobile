@@ -7,6 +7,10 @@ import '../theme/theme_settings.dart';
 abstract class SettingsStore {
   Future<void> save(ThemeSettings settings);
   Future<ThemeSettings> load();
+
+  /// Whether long log lines wrap; they do unless that was switched off.
+  Future<bool> loadLogWrap();
+  Future<void> saveLogWrap(bool wrap);
 }
 
 class InMemorySettingsStore implements SettingsStore {
@@ -15,10 +19,17 @@ class InMemorySettingsStore implements SettingsStore {
   Future<void> save(ThemeSettings settings) async => _s = settings;
   @override
   Future<ThemeSettings> load() async => _s;
+
+  bool _wrap = true;
+  @override
+  Future<bool> loadLogWrap() async => _wrap;
+  @override
+  Future<void> saveLogWrap(bool wrap) async => _wrap = wrap;
 }
 
 class SecureSettingsStore implements SettingsStore {
   static const _key = 'theme_settings';
+  static const _wrapKey = 'log_wrap';
   final FlutterSecureStorage _storage;
   SecureSettingsStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
 
@@ -35,4 +46,10 @@ class SecureSettingsStore implements SettingsStore {
       return const ThemeSettings();
     }
   }
+
+  @override
+  Future<bool> loadLogWrap() async => await _storage.read(key: _wrapKey) != 'false';
+
+  @override
+  Future<void> saveLogWrap(bool wrap) => _storage.write(key: _wrapKey, value: '$wrap');
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../api/ansi.dart';
 import '../../api/models/log_line.dart';
 import '../../api/stdcopy.dart';
+import '../../state/log_search.dart';
 
 /// The 16 named colours, per brightness of the app.
 const _onLight = [
@@ -56,7 +57,23 @@ class LogLineView extends StatelessWidget {
   final LogLine line;
   final String query;
   final bool showTimestamp;
-  const LogLineView({super.key, required this.line, required this.query, required this.showTimestamp});
+
+  /// Where the match begins that was stepped to, when it is in this line.
+  final int? current;
+  final bool wrap;
+  final VoidCallback? onHold;
+  const LogLineView({
+    super.key,
+    required this.line,
+    required this.query,
+    required this.showTimestamp,
+    this.current,
+    this.wrap = true,
+    this.onHold,
+  });
+
+  /// The time as it is shown in front of a line.
+  static String stampOf(DateTime timestamp) => timestamp.toLocal().toIso8601String();
 
   @override
   Widget build(BuildContext context) {
@@ -67,12 +84,18 @@ class LogLineView extends StatelessWidget {
       color: line.source == LogStream.stderr ? scheme.error : scheme.onSurface,
     );
     final stamp = line.timestamp;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
-      child: Text.rich(TextSpan(style: base, children: [
-        if (showTimestamp && stamp != null) TextSpan(text: '${stamp.toLocal().toIso8601String()} '),
-        ..._spans(scheme, base),
-      ])),
+    return InkWell(
+      onLongPress: onHold,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        child: Text.rich(
+          TextSpan(style: base, children: [
+            if (showTimestamp && stamp != null) TextSpan(text: '${stampOf(stamp)} '),
+            ..._spans(scheme, base),
+          ]),
+          softWrap: wrap,
+        ),
+      ),
     );
   }
 
@@ -84,6 +107,11 @@ class LogLineView extends StatelessWidget {
     final marked = TextStyle(
       backgroundColor: scheme.tertiaryContainer,
       color: scheme.onTertiaryContainer,
+      fontWeight: FontWeight.bold,
+    );
+    final here = TextStyle(
+      backgroundColor: scheme.tertiary,
+      color: scheme.onTertiary,
       fontWeight: FontWeight.bold,
     );
     final cuts = <int>{
@@ -106,7 +134,7 @@ class LogLineView extends StatelessWidget {
       final styled = run < line.runs.length && line.runs[run].start <= from;
       final hit = match < matches.length && matches[match] <= from;
       var style = styled ? _styleOf(line.runs[run].style, scheme, base) : null;
-      if (hit) style = (style ?? const TextStyle()).merge(marked);
+      if (hit) style = (style ?? const TextStyle()).merge(matches[match] == current ? here : marked);
       spans.add(TextSpan(text: text.substring(from, cuts[i + 1]), style: style));
     }
     return spans;
@@ -126,19 +154,3 @@ class LogLineView extends StatelessWidget {
     );
   }
 }
-
-/// Where [query] begins in [text], ignoring case, without overlaps.
-List<int> matchesIn(String text, String query) {
-  if (query.isEmpty) return const [];
-  final haystack = text.toLowerCase(), needle = query.toLowerCase();
-  // A few letters change their length in lower case; the places would be off.
-  if (haystack.length != text.length || needle.length != query.length) return _matchesSlow(text, query);
-  final found = <int>[];
-  for (var i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + needle.length)) {
-    found.add(i);
-  }
-  return found;
-}
-
-List<int> _matchesSlow(String text, String query) =>
-    [for (final m in RegExp(RegExp.escape(query), caseSensitive: false).allMatches(text)) m.start];
