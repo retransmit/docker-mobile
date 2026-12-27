@@ -2,26 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/models/docker_image.dart';
 import '../state/providers.dart';
 import 'image_detail_screen.dart';
 import 'pull_sheet.dart';
-import 'widgets/error_view.dart';
+import 'widgets/list_search.dart';
+import 'widgets/resource_list.dart';
 import 'widgets/resource_widgets.dart';
-import 'widgets/skeletons.dart';
 import 'widgets/write_gate.dart';
+
+const _listKey = 'images';
 
 class ImagesScreen extends ConsumerWidget {
   const ImagesScreen({super.key});
 
-  String _name(List<String> tags, String id) =>
-      tags.isNotEmpty && tags.first != '<none>:<none>' ? tags.first : '<none> (${id.length > 19 ? id.substring(7, 19) : id})';
+  static String? _tag(DockerImage img) =>
+      img.repoTags.isNotEmpty && img.repoTags.first != '<none>:<none>' ? img.repoTags.first : null;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final images = ref.watch(imagesProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Images'),
+      appBar: SearchAppBar(
+        title: 'Images',
+        listKey: _listKey,
         actions: [
           WriteGate(child: IconButton(
             tooltip: 'Pull',
@@ -33,65 +36,35 @@ class ImagesScreen extends ConsumerWidget {
             icon: const Icon(Icons.cleaning_services),
             onPressed: () => _prune(context, ref),
           )),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => ref.invalidate(imagesProvider)),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshResources(ref, imagesProvider)),
         ],
       ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        child: images.when(
-          loading: () => const SkeletonList(key: ValueKey('loading')),
-          error: (e, _) => RefreshIndicator(
-            key: const ValueKey('error'),
-            onRefresh: () async {
-              try {
-                ref.invalidate(imagesProvider);
-                await ref.read(imagesProvider.future);
-              } catch (_) {}
-            },
-            child: ErrorView(error: e, scrollable: true, onRetry: () => ref.invalidate(imagesProvider), busy: images.isRefreshing),
-          ),
-          data: (list) => RefreshIndicator(
-            key: const ValueKey('data'),
-            onRefresh: () async {
-              try {
-                ref.invalidate(imagesProvider);
-                await ref.read(imagesProvider.future);
-              } catch (_) {}
-            },
-            child: list.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(
-                        height: 480,
-                        child: EmptyState(icon: Icons.layers, title: 'No images', message: 'Pull an image to get started.'),
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount: list.length,
-                    // A context of its own per row: the list's own does not rebuild
-                    // open rows when the phone goes from light to dark.
-                    itemBuilder: (_, i) => Builder(builder: (context) {
-                      final img = list[i];
-            final name = _name(img.repoTags, img.id);
-            final shortId = img.id.length > 19 ? img.id.substring(7, 19) : img.id;
-            return Card(
-              child: ListTile(
-                leading: const LeadingAvatar(icon: Icons.layers),
-                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: MonoText(shortId, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-                trailing: MetaChip('${(img.size / (1024 * 1024)).toStringAsFixed(1)} MB'),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ImageDetailScreen(imageId: img.id, title: name)),
-                ),
+      body: ResourceList(
+        provider: imagesProvider,
+        listKey: _listKey,
+        empty: const EmptyState(icon: Icons.layers, title: 'No images', message: 'Pull an image to get started.'),
+        // The untagged ones at the end.
+        sortKey: (img) => _tag(img) ?? '\uffff${img.id}',
+        texts: (img) => [...img.repoTags, img.id],
+        used: (usage, img) => usage.image(img.id),
+        row: (context, img, {required unused}) {
+          final shortId = img.id.length > 19 ? img.id.substring(7, 19) : img.id;
+          final name = _tag(img) ?? '<none> ($shortId)';
+          return Card(
+            child: ListTile(
+              leading: const LeadingAvatar(icon: Icons.layers),
+              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Row(children: [
+                Flexible(child: MonoText(shortId, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
+                if (unused) const Padding(padding: EdgeInsets.only(left: 8), child: MetaChip('unused')),
+              ]),
+              trailing: MetaChip(formatImageSize(img.size)),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => ImageDetailScreen(imageId: img.id, title: name)),
               ),
-            );
-                    }),
-                  ),
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }

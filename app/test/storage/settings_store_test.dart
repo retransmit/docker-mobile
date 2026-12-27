@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:docker_mobile/src/theme/theme_settings.dart';
 import 'package:docker_mobile/src/storage/settings_store.dart';
@@ -26,5 +27,17 @@ void main() {
     final loaded = await store.load();
     expect(loaded.mode, ThemeMode.light);
     expect(loaded.seed, 0xFF22C55E);
+  });
+
+  test('log wrapping is on until it was switched off, also when nonsense is stored', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = SecureSettingsStore();
+    expect(await store.loadLogWrap(), isTrue);
+    await store.saveLogWrap(false);
+    expect(await SecureSettingsStore().loadLogWrap(), isFalse);
+    await store.saveLogWrap(true);
+    expect(await store.loadLogWrap(), isTrue);
+    FlutterSecureStorage.setMockInitialValues({'log_wrap': 'maybe'});
+    expect(await SecureSettingsStore().loadLogWrap(), isTrue);
   });
 }

@@ -5,17 +5,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:docker_mobile/src/api/docker_api_client.dart';
+import 'package:docker_mobile/src/api/models/container_detail.dart';
 import 'package:docker_mobile/src/api/models/docker_container.dart';
+import 'package:docker_mobile/src/session/session_state.dart';
 import 'package:docker_mobile/src/state/providers.dart';
 import 'package:docker_mobile/src/storage/credential_store.dart';
 import 'package:docker_mobile/src/storage/profile_store.dart';
 import 'package:docker_mobile/src/transport/timeouts.dart';
 import 'package:docker_mobile/src/ui/containers_screen.dart';
+import 'package:docker_mobile/src/ui/home_screen.dart';
 import 'package:docker_mobile/src/ui/widgets/error_view.dart';
 import 'package:docker_mobile/src/ui/widgets/resource_widgets.dart';
 import 'package:docker_mobile/src/ui/widgets/skeletons.dart';
 
 import '../support/fake_session.dart';
+import '../support/fake_transport.dart';
+import '../support/stub_session.dart';
 
 void main() {
   testWidgets('renders container names from the provider', (tester) async {
@@ -216,5 +221,222 @@ void main() {
 
     // The refetch never answers: let it time out so that no timer outlives the test.
     await tester.pump(kRequestTimeout);
+  });
+
+  DockerContainer make(String name, {String state = 'running', String status = 'Up 1 day', String stack = '',
+          ContainerHealth health = ContainerHealth.none, List<PortMapping> ports = const []}) =>
+      DockerContainer(id: 'id-$name', names: ['/$name'], image: 'img/$name', state: state, status: status,
+          labels: {'com.docker.compose.project': stack}, health: health, ports: ports);
+
+  final many = [
+    make('emby', stack: 'media', ports: const [PortMapping(publicPort: 8097, privatePort: 8096, type: 'tcp')]),
+    make('sonarr', stack: 'media', health: ContainerHealth.starting),
+    make('web', state: 'exited', status: 'Exited (0) 1 day ago'),
+    make('job', state: 'exited', status: 'Exited (3) 1 day ago'),
+    make('sick', health: ContainerHealth.unhealthy),
+  ];
+
+  Future<void> pumpList(WidgetTester tester, List<DockerContainer> list, {double scale = 1}) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [containersProvider.overrideWith((ref) async => list)],
+      child: MaterialApp(
+        home: Builder(builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: const ContainersScreen(),
+            )),
+      ),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text)).dy;
+
+  testWidgets('problems first, then stacks and containers by name, with ports and health', (tester) async {
+    await pumpList(tester, many);
+    expect(find.text('Needs attention (2)'), findsOneWidget);
+    final order = ['Needs attention (2)', 'job', 'sick', 'media', 'emby', 'sonarr', 'web'].map((t) => top(tester, t)).toList();
+    expect(order, [...order]..sort());
+    expect(find.text('2 of 2 running'), findsOneWidget);
+    expect(find.text('8097:8096'), findsOneWidget);
+    expect(find.text('unhealthy'), findsOneWidget);
+    expect(find.text('starting'), findsOneWidget);
+    expect(find.text('running'), findsOneWidget); // emby only
+  });
+
+  testWidgets('a stack counts what needs attention', (tester) async {
+    await pumpList(tester, [
+      make('a', stack: 's'),
+      make('b', stack: 's', state: 'exited', status: 'Exited (1) 1 day ago'),
+    ]);
+    expect(find.text('1 of 2 running, 1 needs attention'), findsOneWidget);
+  });
+
+  testWidgets('touching a stack folds it and touching it again brings it back', (tester) async {
+    await pumpList(tester, many);
+    await tester.tap(find.text('media'));
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsNothing);
+    expect(find.text('web'), findsOneWidget);
+    await tester.tap(find.text('media'));
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsOneWidget);
+  });
+
+  for (final (chip, names) in const [
+    ('Running 3', ['emby', 'sonarr', 'sick']),
+    ('Stopped 2', ['web', 'job']),
+    ('Problems 2', ['job', 'sick']),
+  ]) {
+    testWidgets('the chip $chip', (tester) async {
+      await pumpList(tester, many);
+      await tester.ensureVisible(find.text(chip));
+      await tester.tap(find.text(chip));
+      await tester.pumpAndSettle();
+      for (final c in many) {
+        expect(find.text(c.name), names.contains(c.name) ? findsOneWidget : findsNothing, reason: c.name);
+      }
+    });
+  }
+
+  testWidgets('search and chip together, and the way back when nothing matches', (tester) async {
+    await pumpList(tester, many);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'EMB');
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('web'), findsNothing);
+    expect(find.text('All 1'), findsOneWidget);
+    await tester.tap(find.text('Stopped 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear search and filter'));
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('web'), findsOneWidget);
+  });
+
+  testWidgets('nothing overflows at 200 percent text', (tester) async {
+    await pumpList(tester, [
+      ...many,
+      make('a-very-long-container-name-that-does-not-fit-in-one-line', health: ContainerHealth.unhealthy, ports: const [
+        PortMapping(publicPort: 51413, privatePort: 51413, type: 'udp'),
+        PortMapping(publicPort: 51414, privatePort: 51414, type: 'udp'),
+        PortMapping(publicPort: 51415, privatePort: 51415, type: 'udp'),
+        PortMapping(publicPort: 51416, privatePort: 51416, type: 'udp'),
+      ]),
+    ], scale: 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a folded stack and the search are still there after another tab', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        transportProvider.overrideWith((ref) => FakeTransport()
+          ..onGet(RegExp(r'.*'), (_) => http.Response('{}', 200))
+          ..onGet(RegExp(r'json$|networks$'), (_) => http.Response('[]', 200))),
+        containersProvider.overrideWith((ref) async => many),
+      ],
+      child: const MaterialApp(home: HomeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('media'));
+    await tester.tap(find.byIcon(Icons.layers));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.inventory));
+    await tester.pumpAndSettle();
+    expect(find.text('media'), findsOneWidget);
+    expect(find.text('emby'), findsNothing);
+  });
+
+  group('the list is read again every minute', () {
+    late int reads;
+    late StubSession session;
+
+    Future<void> pumpActive(WidgetTester tester, {bool active = true}) async {
+      reads = 0;
+      session = StubSession(SessionState(status: SessionStatus.connected, transport: FakeTransport(), sessionId: 1));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith((ref) => session),
+          containersProvider.overrideWith((ref) async {
+            reads++;
+            return many;
+          }),
+        ],
+        child: MaterialApp(home: ContainersScreen(active: active)),
+      ));
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+    }
+
+    testWidgets('while it is in front', (tester) async {
+      await pumpActive(tester);
+      await tester.pump(const Duration(seconds: 55));
+      expect(reads, 1);
+      await tester.pump(const Duration(seconds: 6));
+      expect(reads, 2);
+      await tester.pump(const Duration(seconds: 60));
+      expect(reads, 3);
+    });
+
+    testWidgets('not in another tab', (tester) async {
+      await pumpActive(tester, active: false);
+      await tester.pump(const Duration(seconds: 130));
+      expect(reads, 1);
+    });
+
+    testWidgets('not in the background or while reconnecting', (tester) async {
+      await pumpActive(tester);
+      session.setState(session.state.copyWith(foreground: false));
+      await tester.pump(const Duration(seconds: 61));
+      session.setState(session.state.copyWith(foreground: true, status: SessionStatus.reconnecting));
+      await tester.pump(const Duration(seconds: 60));
+      expect(reads, 1);
+      session.setState(session.state.copyWith(status: SessionStatus.connected));
+      await tester.pump(const Duration(seconds: 60));
+      expect(reads, 2);
+    });
+
+    testWidgets('not under another screen', (tester) async {
+      await pumpActive(tester);
+      Navigator.of(tester.element(find.byType(ContainersScreen)))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('on top')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 125));
+      expect(reads, 1);
+    });
+  });
+
+  testWidgets('a refresh nobody asked for that fails keeps the list and says so', (tester) async {
+    var reads = 0;
+    final session = StubSession(SessionState(status: SessionStatus.connected, transport: FakeTransport(), sessionId: 1));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sessionProvider.overrideWith((ref) => session),
+        containersProvider.overrideWith((ref) async {
+          if (++reads > 1 && reads < 4) throw const DockerError(DockerErrorKind.network, 'down');
+          return many;
+        }),
+      ],
+      child: const MaterialApp(home: ContainersScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.byType(ErrorView), findsNothing);
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('Could not refresh the list'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Refresh')); // asked for: the error is the answer
+    await tester.pumpAndSettle();
+    expect(find.byType(ErrorView), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('emby'), findsOneWidget);
+    expect(find.text('Could not refresh the list'), findsNothing);
   });
 }

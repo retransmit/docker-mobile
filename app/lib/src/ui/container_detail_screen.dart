@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/models/container_detail.dart';
+import '../state/container_actions.dart';
 import '../state/providers.dart';
 import '../theme/app_theme.dart';
+import 'widgets/container_sheet.dart';
 import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
@@ -20,47 +22,17 @@ import 'container_stats_screen.dart';
 typedef _Run = Future<void> Function(Future<void> Function() action,
     {required String doing, required String done, bool leaves});
 
-class ContainerDetailScreen extends ConsumerStatefulWidget {
+class ContainerDetailScreen extends ConsumerWidget {
   final String containerId;
   final String containerName;
   const ContainerDetailScreen({super.key, required this.containerId, required this.containerName});
 
   @override
-  ConsumerState<ContainerDetailScreen> createState() => _ContainerDetailScreenState();
-}
-
-class _ContainerDetailScreenState extends ConsumerState<ContainerDetailScreen> {
-  /// What is under way, the latest last.
-  final _doing = <String>[];
-
-  Future<void> _run(Future<void> Function() action,
-      {required String doing, required String done, bool leaves = false}) async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _doing.add(doing));
-    try {
-      await action();
-      messenger.showSnackBar(SnackBar(content: Text(done)));
-      if (!mounted) return;
-      ref.invalidate(containersProvider);
-      if (leaves) {
-        closeRoute(context);
-      } else {
-        ref.invalidate(containerDetailProvider(widget.containerId));
-      }
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Failed: $e')));
-    } finally {
-      if (mounted) setState(() => _doing.remove(doing));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final containerId = widget.containerId;
+  Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(containerDetailProvider(containerId));
     // The name can have changed since the list was read.
     final known = detail.valueOrNull?.name ?? '';
-    final containerName = known.isEmpty ? widget.containerName : known;
+    final containerName = known.isEmpty ? this.containerName : known;
     return Scaffold(
       appBar: AppBar(
         title: Text(containerName),
@@ -75,7 +47,11 @@ class _ContainerDetailScreenState extends ConsumerState<ContainerDetailScreen> {
           error: (e, _) => ErrorView(key: const ValueKey('error'), error: e, onRetry: () => ref.invalidate(containerDetailProvider(containerId)), busy: detail.isRefreshing),
           data: (c) => KeyedSubtree(
             key: const ValueKey('data'),
-            child: _Body(detail: c, containerId: containerId, containerName: containerName, doing: _doing, run: _run),
+            child: _Body(detail: c, containerId: containerId, containerName: containerName, doing: ref.watch(containerActionsProvider.select((all) => all[containerId])) ?? const [],
+                run: (action, {required doing, required done, leaves = false}) async {
+                  final ok = await runContainerAction(context, containerId, action, doing: doing, done: done, removes: leaves);
+                  if (ok && leaves && context.mounted) closeRoute(context);
+                }),
           ),
         ),
       ),
@@ -109,6 +85,8 @@ class _Body extends ConsumerWidget {
     // One thing at a time, except that a stop which takes long can be cut
     // short with Kill.
     VoidCallback? idle(VoidCallback f) => doing.isEmpty ? f : null;
+    Future<bool> agreed(String verb) async =>
+        await confirmIfAgent(context, image: detail.image, labels: detail.labels, verb: verb) && context.mounted;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -195,9 +173,15 @@ class _Body extends ConsumerWidget {
               if (!s.running)
                 FilledButton.tonal(onPressed: idle(() => run(() => client.startContainer(containerId), doing: 'Starting...', done: 'Started')), child: const Text('Start')),
               if (s.running && !s.paused) ...[
-                FilledButton.tonal(onPressed: idle(() => run(() => client.stopContainer(containerId), doing: 'Stopping...', done: 'Stopped')), child: const Text('Stop')),
-                FilledButton.tonal(onPressed: idle(() => run(() => client.restartContainer(containerId), doing: 'Restarting...', done: 'Restarted')), child: const Text('Restart')),
-                FilledButton.tonal(onPressed: idle(() => run(() => client.pauseContainer(containerId), doing: 'Pausing...', done: 'Paused')), child: const Text('Pause')),
+                FilledButton.tonal(onPressed: idle(() async {
+                  if (await agreed('Stop')) await run(() => client.stopContainer(containerId), doing: 'Stopping...', done: 'Stopped');
+                }), child: const Text('Stop')),
+                FilledButton.tonal(onPressed: idle(() async {
+                  if (await agreed('Restart')) await run(() => client.restartContainer(containerId), doing: 'Restarting...', done: 'Restarted');
+                }), child: const Text('Restart')),
+                FilledButton.tonal(onPressed: idle(() async {
+                  if (await agreed('Pause')) await run(() => client.pauseContainer(containerId), doing: 'Pausing...', done: 'Paused');
+                }), child: const Text('Pause')),
               ],
               if (s.paused)
                 FilledButton.tonal(onPressed: idle(() => run(() => client.unpauseContainer(containerId), doing: 'Unpausing...', done: 'Unpaused')), child: const Text('Unpause')),
@@ -209,8 +193,9 @@ class _Body extends ConsumerWidget {
                   onPressed: doing.any((d) => d != 'Stopping...' && d != 'Restarting...')
                       ? null
                       : () async {
-                          if (await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.') &&
-                              context.mounted) {
+                          final agent = looksLikeAgent(detail.image, detail.labels);
+                          if (agent ? await agreed('Kill') : await _confirm(context, 'Kill container?', 'Sends SIGKILL immediately.')) {
+                            if (!context.mounted) return;
                             HapticFeedback.mediumImpact();
                             await run(() => client.killContainer(containerId), doing: 'Killing...', done: 'Killed');
                           }
@@ -231,6 +216,7 @@ class _Body extends ConsumerWidget {
                     backgroundColor: Theme.of(context).colorScheme.errorContainer,
                     foregroundColor: Theme.of(context).colorScheme.onErrorContainer),
                 onPressed: idle(() async {
+                  if (!await agreed('Remove') || !context.mounted) return;
                   final opts = await _removeDialog(context);
                   if (opts != null && context.mounted) {
                     HapticFeedback.mediumImpact();

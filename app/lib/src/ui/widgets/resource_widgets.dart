@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// "6.5 MB", and from 1024 MB on "3.9 GB".
+String formatImageSize(int bytes) {
+  final mb = bytes / (1024 * 1024);
+  return mb < 1024 ? '${mb.toStringAsFixed(1)} MB' : '${(mb / 1024).toStringAsFixed(1)} GB';
+}
+
 /// A rounded, tinted icon container used as the leading element of list rows.
 class LeadingAvatar extends StatelessWidget {
   final IconData icon;

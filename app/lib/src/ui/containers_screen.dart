@@ -1,28 +1,87 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/models/docker_container.dart';
+import '../state/container_view.dart';
 import '../state/providers.dart';
-import '../theme/app_theme.dart';
 import 'container_detail_screen.dart';
 import 'create_container_screen.dart';
+import 'widgets/container_row.dart';
+import 'widgets/container_sheet.dart';
 import 'widgets/error_view.dart';
+import 'widgets/list_search.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
 import 'widgets/write_gate.dart';
 
-class ContainersScreen extends ConsumerWidget {
-  const ContainersScreen({super.key});
+const _listKey = 'containers';
+
+/// The stacks that are folded, by name, until the app is closed.
+final foldedStacksProvider = StateProvider<Set<String>>((ref) => const {});
+
+class ContainersScreen extends ConsumerStatefulWidget {
+  /// Whether this tab is the one that shows.
+  final bool active;
+  const ContainersScreen({super.key, this.active = true});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ContainersScreen> createState() => _ContainersScreenState();
+}
+
+class _ContainersScreenState extends ConsumerState<ContainersScreen> {
+  /// Docker's list says "Up 5 minutes" and never when a container started, so
+  /// the only way to keep it true is to ask again.
+  late final Timer _refresh;
+
+  /// The last refresh was the timer's. When that fails the list stays: nobody
+  /// asked for it.
+  bool _quiet = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (widget.active &&
+          ref.read(sessionProvider).isLive &&
+          (ModalRoute.of(context)?.isCurrent ?? true) &&
+          !ref.read(containersProvider).isLoading) {
+        _quiet = true;
+        ref.invalidate(containersProvider);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh.cancel();
+    super.dispose();
+  }
+
+  void _again() {
+    _quiet = false;
+    ref.invalidate(containersProvider);
+  }
+
+  Future<void> _reload() async {
+    try {
+      _again();
+      await ref.read(containersProvider.future);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final containers = ref.watch(containersProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Containers'),
+      appBar: SearchAppBar(
+        title: 'Containers',
+        listKey: _listKey,
         actions: [
           IconButton(
             tooltip: 'Refresh', icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(containersProvider),
+            onPressed: _again,
           ),
         ],
       ),
@@ -36,78 +95,91 @@ class ContainersScreen extends ConsumerWidget {
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         child: containers.when(
+          skipError: _quiet,
           loading: () => const SkeletonList(key: ValueKey('loading')),
           error: (e, _) => RefreshIndicator(
             key: const ValueKey('error'),
-            onRefresh: () async {
-              try {
-                ref.invalidate(containersProvider);
-                await ref.read(containersProvider.future);
-              } catch (_) {}
-            },
-            child: ErrorView(error: e, scrollable: true, onRetry: () => ref.invalidate(containersProvider), busy: containers.isRefreshing),
+            onRefresh: _reload,
+            child: ErrorView(error: e, scrollable: true, onRetry: _again, busy: containers.isRefreshing),
           ),
-          data: (list) => RefreshIndicator(
+          data: (list) => KeyedSubtree(
             key: const ValueKey('data'),
-            onRefresh: () async {
-              try {
-                ref.invalidate(containersProvider);
-                await ref.read(containersProvider.future);
-              } catch (_) {}
-            },
             child: list.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(
-                        height: 480,
-                        child: EmptyState(icon: Icons.inventory_2, title: 'No containers', message: 'This daemon has no containers yet.'),
-                      ),
-                    ],
+                ? RefreshIndicator(
+                    onRefresh: _reload,
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(
+                          height: 480,
+                          child: EmptyState(icon: Icons.inventory_2, title: 'No containers', message: 'This daemon has no containers yet.'),
+                        ),
+                      ],
+                    ),
                   )
-                : ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: list.length,
-                    // A context of its own per row: the list's own does not rebuild
-                    // open rows when the phone goes from light to dark.
-                    itemBuilder: (_, i) => Builder(builder: (context) {
-                      final c = list[i];
-            // The API puts a slash before every name; `docker ps` leaves it out.
-            final name = c.names.isNotEmpty ? c.names.first.replaceFirst(RegExp('^/'), '') : c.id;
-            final sc = StatusColors.of(context);
-            final color = c.state == 'running'
-                ? sc.running
-                : c.state == 'paused'
-                    ? sc.paused
-                    : sc.stopped;
-            return Card(
-              child: ListTile(
-                isThreeLine: true,
-                leading: LeadingAvatar(
-                  icon: c.state == 'running' ? Icons.play_arrow_rounded : Icons.stop_rounded,
-                  background: color.withValues(alpha: 0.18),
-                  foreground: color,
-                ),
-                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MonoText(c.image, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-                    Text(c.status, style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-                trailing: StatusPill(label: c.state, color: color),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ContainerDetailScreen(containerId: c.id, containerName: name)),
-                ),
-              ),
-            );
-                    }),
-                  ),
+                : _list(list, stale: containers.hasError),
           ),
         ),
       ),
     );
+  }
+
+  Widget _list(List<DockerContainer> list, {required bool stale}) {
+    final query = ref.watch(listQueryProvider(_listKey));
+    final view = buildContainerView(list,
+        search: query.search, filter: ContainerFilter.values[query.filter], folded: ref.watch(foldedStacksProvider));
+    return Column(children: [
+      FilterChips(
+        listKey: _listKey,
+        labels: const ['All', 'Running', 'Stopped', 'Problems'],
+        counts: [for (final f in ContainerFilter.values) view.counts[f]!],
+      ),
+      if (stale)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(children: [
+            Icon(Icons.sync_problem, size: 16),
+            SizedBox(width: 8),
+            Expanded(child: Text('Could not refresh the list')),
+          ]),
+        ),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _reload,
+          child: view.entries.isEmpty
+              ? const NothingMatches(listKey: _listKey)
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  // Room for the button, so that it never covers the last row.
+                  padding: const EdgeInsets.only(bottom: 88),
+                  itemCount: view.entries.length,
+                  // Each row is a widget of its own: the list's context does not
+                  // rebuild open rows when the phone goes from light to dark.
+                  itemBuilder: (_, i) => switch (view.entries[i]) {
+                    AttentionHeader(:final count) => AttentionHeaderRow(count: count),
+                    final StackHeader header => StackHeaderRow(
+                        header: header,
+                        onTap: () => _toggle(header.name),
+                      ),
+                    ContainerItem(:final container, :final inStack) => ContainerRow(
+                        key: ValueKey(container.id),
+                        container: container,
+                        inStack: inStack,
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) =>
+                                ContainerDetailScreen(containerId: container.id, containerName: container.name))),
+                        onHold: () => showContainerSheet(context, ref, container),
+                      ),
+                  },
+                ),
+        ),
+      ),
+    ]);
+  }
+
+  /// While a search or a chip is on, everything is unfolded and stays so.
+  void _toggle(String stack) {
+    if (ref.read(listQueryProvider(_listKey)).narrowed) return;
+    ref.read(foldedStacksProvider.notifier).update((s) => s.contains(stack) ? ({...s}..remove(stack)) : {...s, stack});
   }
 }

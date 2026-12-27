@@ -39,7 +39,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: IndexedStack(
         index: _index,
         children: [
-          const ContainersScreen(),
+          // The container list is read again every minute, only while it shows.
+          ContainersScreen(active: _index == 0),
           const ImagesScreen(),
           const NetworksScreen(),
           const VolumesScreen(),
