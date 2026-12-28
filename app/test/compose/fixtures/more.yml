@@ -1,0 +1,30 @@
+name: more
+services:
+  a:
+    image: alpine:3.20
+    user: &u "1000"
+    init: &i true
+    environment:
+      PUID: &puid 1000
+      PGID: *puid
+      S1: !!str 0644
+      F: &f 1.50
+      T: &t true
+      N1: 0.00001
+      N2: 1e100
+      N3: 123456789.5
+      N4: 1e21
+      N5: 100000000000000000000.0
+      OWN: q
+    env_file: four.env
+    command: sh -c "printf 'a\nb\tc\\d'" x\ny 'p\nq' `b c`
+    volumes:
+      - vol:/v:z,nocopy
+      - bound:/b
+      - {type: tmpfs, target: /t, tmpfs: {mode: 01777}}
+    ports: ["0:80", "0:81"]
+    healthcheck: {test: "true", retries: &r 3}
+    labels: {w: *t, p: *puid}
+volumes:
+  vol:
+  bound: {driver: local, driver_opts: {type: none, o: "bind,ro", device: ./data}}

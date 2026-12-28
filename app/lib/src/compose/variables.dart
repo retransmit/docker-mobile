@@ -15,7 +15,7 @@ final _name = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
 /// Puts values in for `$A` and `${A}` with its defaults, the way Compose does.
 ///
 /// [look] gives the value of a name, or null when it has none; [missing] hears
-/// of a name that is needed and has none. With [lenient] a `$` that starts
+/// of a name that is needed and has none, instead of an error. With [lenient] a `$` that starts
 /// nothing stays as it is, as in an env file; otherwise it is an error.
 String fill(String text, String? Function(String name) look,
     {void Function(String name)? missing, bool lenient = false}) {
@@ -70,7 +70,8 @@ String fill(String text, String? Function(String name) look,
       case '+':
         out.write(set ? inner(other) : '');
       case '?':
-        if (!set && missing == null) throw ComposeError('$name needs a value');
+        // One that is there but empty was left blank by the user.
+        if (!set && (missing == null || value != null)) throw ComposeError('$name must not be empty');
         if (!set) missing!(name);
         out.write(value ?? '');
       default:
@@ -97,8 +98,9 @@ int _closing(String text, int from) {
 final _key = RegExp(r'[A-Za-z0-9_.\-\[\]]+');
 
 /// Reads the text of a `.env` file. A name without `=` has the value null.
-/// [look] goes before what the file itself has set above.
-Map<String, String?> parseEnvFile(String text, {String? Function(String name)? look}) {
+/// [look] goes before what the file itself has set above; [missing] hears of
+/// a name that has no value anywhere.
+Map<String, String?> parseEnvFile(String text, {String? Function(String name)? look, void Function(String name)? missing}) {
   final values = <String, String?>{};
   final s = text.replaceAll('\r\n', '\n').replaceFirst('\uFEFF', '');
   String? get(String name) => look?.call(name) ?? values[name];
@@ -128,7 +130,8 @@ Map<String, String?> parseEnvFile(String text, {String? Function(String name)? l
       i++;
     }
     if (i >= s.length || s[i] == '\n' || s[i] == '#') {
-      values[key[0]!] = look?.call(key[0]!);
+      final value = values[key[0]!] = look?.call(key[0]!);
+      if (value == null) missing?.call(key[0]!);
       toLineEnd();
       continue;
     }
@@ -153,7 +156,7 @@ Map<String, String?> parseEnvFile(String text, {String? Function(String name)? l
       }
       if (i >= s.length) throw ComposeError('The closing quote is missing', line: lineAt(start));
       i++;
-      values[key[0]!] = quote == "'" ? '$raw' : fill('$raw', get, lenient: true);
+      values[key[0]!] = quote == "'" ? '$raw' : fill('$raw', get, missing: missing, lenient: true);
       while (i < s.length && (s[i] == ' ' || s[i] == '\t')) {
         i++;
       }
@@ -165,7 +168,7 @@ Map<String, String?> parseEnvFile(String text, {String? Function(String name)? l
     toLineEnd();
     final comment = RegExp(r'(^|\s)#').firstMatch(s.substring(start, i));
     final raw = s.substring(start, comment == null ? i : start + comment.start);
-    values[key[0]!] = fill(raw.trimRight(), get, lenient: true);
+    values[key[0]!] = fill(raw.trimRight(), get, missing: missing, lenient: true);
   }
   return values;
 }

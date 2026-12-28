@@ -27,7 +27,11 @@ class ComposeResource {
 
   /// For Docker's create, without the labels of Compose.
   final Map<String, dynamic> body;
-  const ComposeResource({required this.key, required this.name, required this.external, required this.line, required this.body});
+
+  /// The folder of the server that a volume really is.
+  final String? hostPath;
+  const ComposeResource(
+      {required this.key, required this.name, required this.external, required this.line, required this.body, this.hostPath});
 }
 
 /// A folder or file of the server that a service gets.
@@ -76,7 +80,12 @@ class ComposeNeeds {
 
   /// The paths of env files whose text the app does not have.
   final List<String> envFiles;
-  const ComposeNeeds({this.name = false, this.folder = false, this.variables = const [], this.envFiles = const []});
+
+  /// The file uses variables at all, also those that have a default: a .env
+  /// file would count.
+  final bool usesVariables;
+  const ComposeNeeds(
+      {this.name = false, this.folder = false, this.variables = const [], this.envFiles = const [], this.usesVariables = false});
 
   bool get isEmpty => !name && !folder && variables.isEmpty && envFiles.isEmpty;
 }
@@ -149,10 +158,17 @@ class _Reader {
 
   final _problems = <Problem>[];
   final _missing = <String>{}, _missingEnvFiles = <String>{};
-  bool _needsFolder = false;
+  bool _needsFolder = false, _usesVariables = false;
   String _name = '';
   final _networks = <String, ComposeResource>{}, _volumes = <String, ComposeResource>{};
+  /// Those of the file with a mistake in them, which is told already.
+  final _broken = <String>{};
   final _usedNetworks = <String>{}, _usedVolumes = <String>{};
+
+  String? _look(String name) {
+    _usesVariables = true;
+    return _variables[name];
+  }
 
   void _problem(int? line, String text) {
     if (!_problems.any((p) => p.line == line && p.text == text)) _problems.add(Problem(line, text));
@@ -173,7 +189,12 @@ class _Reader {
   }
 
   ComposeFile read(String text) {
-    _readAll(text);
+    try {
+      _readAll(text);
+    } catch (_) {
+      // Never the error itself: it can hold a value of the file.
+      _problem(null, 'There is something in this file that the app cannot read');
+    }
     return ComposeFile(
       name: _name,
       folder: _folder,
@@ -186,6 +207,7 @@ class _Reader {
         folder: _needsFolder && _folder == null,
         variables: _missing.toList(),
         envFiles: _missingEnvFiles.toList(),
+        usesVariables: _usesVariables,
       ),
     );
   }
@@ -203,7 +225,7 @@ class _Reader {
       }
     }
     final root = YamlReader(
-      fillIn: (t) => fill(t, (name) => _variables[name], missing: _missing.add),
+      fillIn: (t) => fill(t, _look, missing: _missing.add),
       problem: _problem,
     ).read(text);
     if (root == null) return;
@@ -222,9 +244,21 @@ class _Reader {
     if (_name.isNotEmpty && !isStackName(_name)) {
       _problem(given.isEmpty ? top['name']?.line : null, 'The name of a stack has only small letters, digits, - and _, and starts with a letter or digit');
     }
-    _try(() => _map(top['networks'], 'networks').forEach((k, n) => _try(() => _networks[k] = _network(k, n))));
+    _try(() => _map(top['networks'], 'networks').forEach((k, n) {
+          _broken.add('network $k');
+          _try(() {
+            _networks[k] = _network(k, n);
+            _broken.remove('network $k');
+          });
+        }));
     _networks['default'] ??= ComposeResource(key: 'default', name: '${_name}_default', external: false, line: 1, body: {'Name': '${_name}_default'});
-    _try(() => _map(top['volumes'], 'volumes').forEach((k, n) => _try(() => _volumes[k] = _volume(k, n))));
+    _try(() => _map(top['volumes'], 'volumes').forEach((k, n) {
+          _broken.add('volume $k');
+          _try(() {
+            _volumes[k] = _volume(k, n);
+            _broken.remove('volume $k');
+          });
+        }));
 
     final services = top['services'];
     if (services == null || (services.value is Map && (services.value as Map).isEmpty) || services.value == null) {
@@ -318,6 +352,9 @@ class _Reader {
         _ => _bad(node!, '"$what" has to be a whole number'),
       };
 
+  /// Well below where numbers end, so that nothing wraps around.
+  static const _most = 4e18;
+
   int? _size(Node? node, String what) {
     if (node == null || node.value == null) return null;
     if (node.value case final int i) return i;
@@ -325,7 +362,8 @@ class _Reader {
         ? RegExp(r'^(\d+(?:\.\d+)?) ?([kmgtp]?)(?:i?b)?$', caseSensitive: false).firstMatch((node.value as String).trim())
         : null;
     if (m == null) _bad(node, '"$what" has to be a size such as 512m');
-    return (double.parse(m[1]!) * pow(1024, ' kmgtp'.indexOf(m[2]!.isEmpty ? ' ' : m[2]!.toLowerCase()))).toInt();
+    final size = double.parse(m[1]!) * pow(1024, ' kmgtp'.indexOf(m[2]!.isEmpty ? ' ' : m[2]!.toLowerCase()));
+    return size < _most ? size.toInt() : _bad(node, 'This number is too big');
   }
 
   /// In nanoseconds.
@@ -336,7 +374,8 @@ class _Reader {
     final part = RegExp(r'(\d+(?:\.\d+)?)(ns|us|ms|s|m|h|d|w)');
     if (!RegExp('^(?:${part.pattern})+\$').hasMatch(text)) _bad(node, '"$what" has to be a time such as 30s');
     const units = {'ns': 1, 'us': 1000, 'ms': 1000000, 's': 1000000000, 'm': 60000000000, 'h': 3600000000000, 'd': 86400000000000, 'w': 604800000000000};
-    return part.allMatches(text).fold<int>(0, (sum, m) => sum + (double.parse(m[1]!) * units[m[2]]!).round());
+    final time = part.allMatches(text).fold<double>(0, (sum, m) => sum + double.parse(m[1]!) * units[m[2]]!);
+    return time < _most ? time.round() : _bad(node, 'This number is too big');
   }
 
   /// `{a: b}` or `[a=b]`. A name alone has null.
@@ -374,7 +413,15 @@ class _Reader {
     for (var i = 0; i < text.length; i++) {
       final c = text[i];
       if (c == r'\' && quote != "'") {
-        if (++i < text.length) word.write(text[i]);
+        if (++i >= text.length) _bad(node, '"$what" ends with a \\');
+        word.write(switch (text[i]) { 'n' => '\n', 't' => '\t', final other => other });
+        started = true;
+      } else if (quote == null && (c == '`' || text.startsWith(r'$(', i))) {
+        // Kept as it is, spaces and all.
+        final end = text.indexOf(c == '`' ? '`' : ')', i + 1);
+        if (end < 0) _bad(node, 'A $c is not closed in "$what"');
+        word.write(text.substring(i, end + 1));
+        i = end;
         started = true;
       } else if (quote != null) {
         c == quote ? quote = null : word.write(c);
@@ -385,7 +432,7 @@ class _Reader {
         if (started) words.add('$word');
         word = StringBuffer();
         started = false;
-      } else if (';&|<>'.contains(c)) {
+      } else if (';&|<>()'.contains(c)) {
         // Compose drops everything from here on without a word.
         _bad(node, '"$what" has a $c in it, which only a shell understands. Write it as sh -c "..."');
       } else {
@@ -455,10 +502,14 @@ class _Reader {
     _only(map, key, const {'name', 'external', 'driver', 'driver_opts', 'labels'});
     final (external, oldName) = _external(map);
     final name = oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key');
-    return ComposeResource(key: key, name: name, external: external, line: node.line, body: {
+    final options = _labels(map['driver_opts']);
+    final bound = (options['o'] ?? '').split(',').any((o) => o == 'bind' || o == 'rbind') ? options['device'] : null;
+    // Compose hands it on as it is, and Docker then does not find it.
+    if (bound != null && !bound.startsWith('/')) _bad(map['driver_opts']!, 'The folder under "device" has to start with /');
+    return ComposeResource(key: key, name: name, external: external, line: node.line, hostPath: bound == null ? null : _tidy(bound), body: {
       'Name': name,
       'Driver': ?_text(map['driver'], 'driver'),
-      if (map['driver_opts'] != null) 'DriverOpts': _labels(map['driver_opts']),
+      if (map['driver_opts'] != null) 'DriverOpts': options,
       'Labels': _labels(map['labels']),
     });
   }
@@ -594,7 +645,14 @@ class _Reader {
   }
 
   Map<String, String?> _environment(Map<String, Node> map) {
-    String? look(String name) => _variables[name];
+    // Compose takes these from the .env file.
+    String? ask(String name) {
+      final value = _look(name);
+      if (value == null) _missing.add(name);
+      return value;
+    }
+
+    final own = _pairs(map['environment'], 'environment').map((k, v) => MapEntry(k, v ?? ask(k)));
     final env = <String, String?>{};
     final files = map['env_file'];
     final entries = files?.value is List ? files!.value as List<Node> : [?files];
@@ -610,13 +668,12 @@ class _Reader {
       }
       try {
         // A name alone counts only if it has a value from elsewhere.
-        env.addAll({...parseEnvFile(text, look: look)}..removeWhere((_, v) => v == null));
+        env.addAll({...parseEnvFile(text, look: (name) => _look(name) ?? own[name], missing: _missing.add)}..removeWhere((_, v) => v == null));
       } on ComposeError catch (e) {
-        _problem(n.line, 'In the text of $path, line ${e.line}: ${e.text}');
+        _problem(n.line, 'In the text of $path, line ${e.line ?? 1}: ${e.text}');
       }
     }
-    _pairs(map['environment'], 'environment').forEach((k, v) => env[k] = v ?? look(k));
-    return env;
+    return env..addAll(own);
   }
 
   Map<String, dynamic>? _healthcheck(Node? node) {
@@ -649,7 +706,7 @@ class _Reader {
     if (m == null) _bad(node!, '"restart" has to be no, always, unless-stopped or on-failure');
     return {
       'Name': text.split(':').first,
-      if (m[2] != null) 'MaximumRetryCount': int.parse(m[2]!),
+      if (m[2] != null) 'MaximumRetryCount': int.tryParse(m[2]!) ?? _bad(node!, 'This number is too big'),
     };
   }
 
@@ -749,9 +806,11 @@ class _Reader {
       }
       String? name;
       if (source != null) {
+        if (_broken.contains('volume $source')) throw _Bad();
         final volume = _volumes[source] ?? _bad(n, 'The volume "$source" is not in the list of volumes at the end of the file');
         _usedVolumes.add(source);
         name = volume.name;
+        if (volume.hostPath case final path?) hostPaths.add(HostPath(path, target, n.line));
         if (!noCopy && subpath == null) {
           binds.add('$name:$target:${[readOnly ? 'ro' : 'rw', ?selinux].join(',')}');
           return;
@@ -814,6 +873,7 @@ class _Reader {
                 noCopy: _bool(volume['nocopy'], 'nocopy') ?? false, subpath: _text(volume['subpath'], 'subpath'));
           case 'tmpfs':
             if (!target.startsWith('/')) _bad(n, 'The path inside the container has to start with /');
+            if (tmpfs['mode']?.value is String) _bad(tmpfs['mode']!, 'Write "mode" without quotes');
             final size = _size(tmpfs['size'], 'size'), mode = _int(tmpfs['mode'], 'mode');
             mounts.add({
               'Type': 'tmpfs', 'Target': target, if (readOnly) 'ReadOnly': true, //
@@ -852,9 +912,8 @@ class _Reader {
     for (final n in _list(node, 'devices')) {
       final parts = (_text(n, 'devices') ?? '').split(':');
       final permissions = RegExp(r'^[rwm]+$');
-      final hasTarget = parts.length > 1 && !(parts.length == 2 && permissions.hasMatch(parts[1]));
-      final allowed = parts.length > 1 && (!hasTarget || parts.length == 3) ? parts.last : 'rwm';
-      final target = hasTarget ? parts[1] : parts[0];
+      final allowed = parts.length > 2 ? parts[2] : 'rwm';
+      final target = parts.length > 1 ? parts[1] : parts[0];
       if (parts.length > 3 || !parts[0].startsWith('/') || !target.startsWith('/') || !permissions.hasMatch(allowed)) {
         _bad(n, 'This is not a device the way Compose writes them, such as "/dev/dri:/dev/dri"');
       }
@@ -887,12 +946,16 @@ class _Reader {
       host[field] = value;
     }
 
-    int? cpus(Node? node) => switch (node?.value) {
-          null => null,
-          final num n => (n * 1e9).round(),
-          final String s when double.tryParse(s) != null => (double.parse(s) * 1e9).round(),
-          _ => _bad(node!, '"cpus" has to be a number'),
-        };
+    int? cpus(Node? node) {
+      final value = switch (node?.value) {
+        null => null,
+        final num n => n.toDouble(),
+        final String s when double.tryParse(s) != null => double.parse(s),
+        _ => _bad(node!, '"cpus" has to be a number'),
+      };
+      if (value == null) return null;
+      return value.isFinite && value >= 0 && value < 1e6 ? (value * 1e9).round() : _bad(node!, '"cpus" has to be a number');
+    }
 
     _try(() => set('Memory', _size(map['mem_limit'], 'mem_limit'), map['mem_limit'], 'mem_limit'));
     _try(() => set('NanoCpus', cpus(map['cpus']), map['cpus'], 'cpus'));
@@ -966,6 +1029,7 @@ class _Reader {
     if (wanted.isEmpty) wanted['default'] = null;
     final found = <(int, String, Map<String, dynamic>)>[];
     wanted.forEach((key, n) {
+      if (_broken.contains('network $key')) throw _Bad();
       final network = _networks[key] ?? _bad(n!, 'The network "$key" is not in the list of networks at the end of the file');
       _usedNetworks.add(key);
       final m = n?.value is Map ? _map(n, key) : const <String, Node>{};

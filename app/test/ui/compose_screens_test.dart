@@ -154,6 +154,63 @@ services:
     expect(find.text('Q=1'), findsOneWidget);
   });
 
+  testWidgets('one that must not be blank stops', (tester) async {
+    final app = _App();
+    await app.pump(tester);
+    await app.open(tester);
+    await app.write(tester, 'name: shop\nservices:\n  a:\n    image: x\n    environment:\n      P: "\${DB_PASSWORD:?must be set}"\n');
+    await app.tap(tester, 'Check');
+    expect(find.text('DB_PASSWORD must not be empty'), findsOneWidget);
+    expect(find.byType(ComposeReviewScreen), findsNothing);
+    await tester.enterText(_field('DB_PASSWORD'), 'pw');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_field('DB_PASSWORD'), findsOneWidget);
+    await app.tap(tester, 'Check');
+    expect(find.byType(ComposeReviewScreen), findsOneWidget);
+  });
+
+  testWidgets('a value that makes a path relative brings up the folder', (tester) async {
+    final app = _App();
+    await app.pump(tester);
+    await app.open(tester);
+    await app.write(tester, 'name: shop\nservices:\n  a:\n    image: x\n    volumes: ["\${LOC}:/d"]\n');
+    expect(find.text('Folder on the server'), findsNothing);
+    await tester.enterText(_field('LOC'), './library');
+    await app.tap(tester, 'Check');
+    expect(find.text('Look at the fields below the text first'), findsOneWidget);
+    await tester.enterText(_field('Folder, such as /home/me/myapp'), '/srv/shop');
+    await app.tap(tester, 'Check');
+    expect(find.text('/srv/shop/library to /d'), findsOneWidget);
+  });
+
+  testWidgets('a .env file can be given when every variable has a default', (tester) async {
+    final app = _App();
+    await app.pump(tester);
+    await app.open(tester);
+    await app.write(tester, 'name: shop\nservices: {a: {image: "x:\${TAG:-1}"}}');
+    expect(find.text('Every variable has a value or a default.'), findsOneWidget);
+    await tester.enterText(_field('Text of the .env file, if there is one'), 'TAG=2');
+    await app.tap(tester, 'Check');
+    expect(find.text('x:2'), findsOneWidget);
+  });
+
+  testWidgets('Paste asks before it replaces a text', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
+        (call) async => call.method == 'Clipboard.getData' ? {'text': 'A=1'} : null);
+    final app = _App();
+    await app.pump(tester);
+    await app.open(tester);
+    await app.write(tester, _simple);
+    await tester.tap(find.byTooltip('Paste'));
+    await tester.pumpAndSettle();
+    await app.tap(tester, 'Cancel');
+    expect(tester.widget<TextField>(_field('Compose file')).controller!.text, _simple);
+    await tester.tap(find.byTooltip('Paste'));
+    await tester.pumpAndSettle();
+    await app.tap(tester, 'Replace');
+    expect(tester.widget<TextField>(_field('Compose file')).controller!.text, 'A=1');
+  });
+
   testWidgets('a mistake is told with its line, and leads there', (tester) async {
     final app = _App();
     await app.pump(tester);
@@ -248,6 +305,17 @@ services:
     final field = tester.widget<TextField>(_field('Compose file'));
     expect((field.autocorrect, field.enableSuggestions, field.enableIMEPersonalizedLearning), (false, false, false));
     expect(field.smartQuotesType, SmartQuotesType.disabled);
+  });
+
+  testWidgets('Check stays above the keyboard', (tester) async {
+    final app = _App();
+    await app.pump(tester, size: const Size(400, 800));
+    await app.open(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.widgetWithText(FilledButton, 'Check')).bottom, lessThanOrEqualTo(500));
+    expect(tester.getRect(_field('Compose file')).top, lessThan(200));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a read-only phone cannot begin', (tester) async {

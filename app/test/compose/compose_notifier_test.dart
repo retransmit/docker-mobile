@@ -3,9 +3,16 @@ import 'package:docker_mobile/src/compose/compose_file.dart';
 import 'package:docker_mobile/src/compose/stack_plan.dart';
 import 'package:docker_mobile/src/state/compose_notifier.dart';
 import 'package:docker_mobile/src/state/image_download.dart';
+import 'package:docker_mobile/src/session/session_state.dart';
+import 'package:docker_mobile/src/state/providers.dart';
+import 'package:docker_mobile/src/state/server_status.dart';
+import 'package:docker_mobile/src/storage/last_seen_store.dart';
+import 'package:docker_mobile/src/storage/profile_store.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/compose_daemon.dart';
+import '../support/stub_session.dart';
 
 const _shop = '''
 services:
@@ -169,6 +176,77 @@ void main() {
     await n.tryAgain();
     expect(n.state!.phase, ComposePhase.done);
     expect(d.containers, hasLength(1));
+  });
+
+  test('an image that is gone again is downloaded again', () async {
+    final d = _daemon();
+    final n = _notifier(d);
+    final plan = await _plan(d, 'services: {a: {image: "web:1"}}');
+    d.before = (call) {
+      if (call == 'POST /containers/create') d.images.remove('web:1');
+    };
+    await n.start(plan);
+    expect(n.state!.phase, ComposePhase.failed);
+    d.before = null;
+    await n.tryAgain();
+    expect((n.state!.phase, n.state!.reason), (ComposePhase.done, null));
+  });
+
+  test('a page of a proxy instead of an answer counts as lost, and the run goes on or ends', () async {
+    final d = _daemon();
+    final n = _notifier(d);
+    final plan = await _plan(d, 'services: {a: {image: "db:1"}}');
+    var pages = 1;
+    d.page = () => pages-- > 0;
+    await n.start(plan);
+    expect(n.state!.phase, ComposePhase.done);
+    d.page = () => true;
+    await n.start(plan);
+    expect(n.state!.phase, ComposePhase.failed);
+    expect(n.state!.reason, contains('does not answer'));
+  });
+
+  test('a removal that stopped goes on removing, and waits for one that Docker is still at', () async {
+    final d = _daemon()..lives['db:1'] = ['unhealthy'];
+    final n = _notifier(d);
+    await n.start(await _plan(d, _shop));
+    expect(n.state!.removal, isFalse);
+    d.refuse['DELETE /networks'] = (403, 'in use');
+    await n.removeMade();
+    expect((n.state!.phase, n.state!.removal), (ComposePhase.failed, true));
+    expect(d.containers, isEmpty);
+    d.refuse.clear();
+    var busy = 2;
+    d.before = (call) => busy-- > 0
+        ? d.refuse['DELETE /networks'] = (409, 'removal of container x is already in progress')
+        : d.refuse.clear();
+    await n.tryAgain();
+    expect(n.state!.phase, ComposePhase.removed);
+    expect(d.networks, isEmpty);
+    expect(d.containers, isEmpty);
+  });
+
+  test('the real provider ends with its connection: nothing goes to the next server', () async {
+    final first = _daemon(), second = _daemon();
+    const home = ConnectionProfile(id: 'a', name: 'a', kind: ConnectionKind.agent);
+    final session = StubSession(SessionState(status: SessionStatus.connected, sessionId: 1, transport: first, profile: home));
+    final container = ProviderContainer(overrides: [
+      sessionProvider.overrideWith((ref) => session),
+      lastSeenStoreProvider.overrideWithValue(InMemoryLastSeenStore()),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(composeProvider, (_, _) {});
+    final plan = await _plan(first, 'services: {a: {image: "db:1"}, b: {image: "db:1"}}');
+    first.before = (call) {
+      if (call == 'POST /containers/create') {
+        session.setState(SessionState(status: SessionStatus.connected, sessionId: 2, transport: second, profile: home));
+      }
+    };
+    await container.read(composeProvider.notifier).start(plan);
+    await pumpEventQueue();
+    expect(first.containers, hasLength(1));
+    expect(second.calls.where((c) => c.method != 'GET'), isEmpty);
+    expect(container.read(composeProvider), isNull);
   });
 
   Future<ComposeRun> run(ComposeDaemon d, String text) async {

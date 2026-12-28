@@ -27,6 +27,9 @@ class ComposeDaemon extends FakeTransport {
   /// Answers by the start of "METHOD /path".
   final refuse = <String, (int, String)>{};
 
+  /// Whether a proxy answers this request with a page of its own.
+  bool Function()? page;
+
   /// Runs before each request.
   void Function(String call)? before;
   int _made = 0;
@@ -58,6 +61,7 @@ class ComposeDaemon extends FakeTransport {
 
   Future<http.Response> _answer(String method, String path, {Map<String, String>? query, Object? body}) => _through('$method $path', () {
         calls.add(RecordedCall(method, path, query: query, body: body));
+        if (page?.call() ?? false) return http.Response('<html>log in</html>', 200);
         for (final e in refuse.entries) {
           if ('$method $path'.startsWith(e.key)) return _error(e.value.$1, e.value.$2);
         }

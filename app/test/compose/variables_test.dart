@@ -21,6 +21,13 @@ void main() {
     expect(missing, ['B', 'E', 'H']);
   });
 
+  test('one that must not be empty is still open without a value, and a mistake when left blank', () {
+    final missing = <String>[];
+    fill(r'${N:?told}', (_) => null, missing: missing.add);
+    expect(missing, ['N']);
+    expect(() => fill(r'${EMPTY:?told}', (n) => values[n], missing: missing.add), throwsA(isA<ComposeError>()));
+  });
+
   group('env file', () {
     test('forms', () {
       expect(

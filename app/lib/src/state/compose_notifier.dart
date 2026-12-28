@@ -46,6 +46,9 @@ class ComposeRun {
 
   /// Volumes that this run made and that stay.
   final List<String> volumesLeft;
+
+  /// It was the removing that stopped: only that can go on.
+  final bool removal;
   const ComposeRun({
     required this.plan,
     required this.phase,
@@ -54,6 +57,7 @@ class ComposeRun {
     this.started = const {},
     this.reason,
     this.volumesLeft = const [],
+    this.removal = false,
   });
 
   bool get busy => phase == ComposePhase.making || phase == ComposePhase.removing;
@@ -88,29 +92,30 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
   String _step = '';
   Completer<void> _stop = Completer<void>();
   final _downloaded = <String>{};
+  bool _removing = false;
   final _started = <String>{};
 
   void _show(ComposePhase phase, {String step = '', double? progress, String? reason, List<String> volumesLeft = const []}) {
     if (!mounted) return;
     _step = step;
     state = ComposeRun(
-        plan: state!.plan, phase: phase, step: step, progress: progress, started: {..._started}, reason: reason, volumesLeft: volumesLeft);
+        plan: state!.plan, phase: phase, step: step, progress: progress, started: {..._started}, reason: reason, volumesLeft: volumesLeft, removal: _removing);
   }
 
   Future<void> start(StackPlan plan) async {
     if (state?.busy ?? false) return;
     final random = Random.secure();
     _run = [for (var i = 0; i < 16; i++) random.nextInt(16).toRadixString(16)].join();
-    _downloaded.clear();
     _started.clear();
+    _removing = false;
     state = ComposeRun(plan: plan, phase: ComposePhase.making);
     await _make();
   }
 
-  /// Goes on with what is missing.
+  /// Goes on with what is missing, or with the removing.
   Future<void> tryAgain() async {
     if (state?.phase != ComposePhase.failed) return;
-    await _make();
+    await (_removing ? removeMade() : _make());
   }
 
   /// Ends the work after the present step.
@@ -126,6 +131,8 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
   Future<void> _make() async {
     _stop = Completer<void>();
     _waitingFor = null;
+    // An image can be gone again since.
+    _downloaded.clear();
     _show(ComposePhase.making, step: 'Looking at the server...');
     try {
       final reason = await _untilNothingIsLeft(_nextStep);
@@ -143,6 +150,7 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
   Future<void> removeMade() async {
     if (state?.phase != ComposePhase.failed) return;
     _stop = Completer<void>();
+    _removing = true;
     _show(ComposePhase.removing, step: 'Removing...');
     var left = const <String>[];
     try {
@@ -174,11 +182,13 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
     }
   }
 
-  /// Somebody else removing it first is as good.
-  static Future<void> _orGone(Future<void> removal) async {
+  /// Somebody else removing it first is as good, and one that Docker is still
+  /// removing only needs a moment.
+  Future<void> _orGone(Future<void> removal) async {
     try {
       await removal;
     } on DockerError catch (e) {
+      if (e.statusCode == 409 && e.message.contains('already in progress')) return _pause(const Duration(seconds: 1));
       if (e.statusCode != 404) rethrow;
     }
   }
@@ -206,7 +216,11 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
         repeated = step;
         // Docker says yes and does nothing.
         if (repeats > 8) throw _Stop('Docker accepts the step but it has no effect. $_step'.trim());
-      } on DockerError catch (e) {
+      } on _Stop {
+        rethrow;
+      } catch (error) {
+        // An answer that is no answer of Docker, such as a page of a proxy, counts as lost.
+        final e = DockerError.wrap(error);
         if (!_isLost(e)) throw _Stop('$_step\n$e'.trim());
         if (++lost > 20) throw _Stop('Docker does not answer: $e');
         await _pause(const Duration(seconds: 1));
@@ -227,17 +241,23 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
       if (other != null && !_isMine(other)) throw _Stop('There is a container "${s.containerName}" on the server now that was made by someone else.');
     }
 
+    DockerContainer? of(String service) => containers.where((c) => _isMine(c) && c.labels['com.docker.compose.service'] == service).firstOrNull;
+
     // Images first: that takes longest, and nothing is made if one fails.
-    for (final s in plan.services) {
-      final ref = s.service.image;
-      if (!s.download || _downloaded.contains(ref)) continue;
-      say('Downloading $ref...');
-      final (error, lost) = await downloadImage(client, ref, cancel: _stop.future, progress: (part) => say('Downloading $ref...', part));
-      if (_stop.isCompleted) return ('stopped', null);
-      if (lost) throw DockerError(DockerErrorKind.network, error!);
-      if (error != null) throw _Stop('$ref could not be downloaded: $error');
-      _downloaded.add(ref);
-      return ('download $ref', null);
+    if (plan.services.any((s) => of(s.service.name) == null)) {
+      final look = ServerLook(images: await client.listImages());
+      for (final s in plan.services) {
+        final ref = s.service.image;
+        if (of(s.service.name) != null || _downloaded.contains(ref) || look.hasImage(ref)) continue;
+        say('Downloading $ref...');
+        final (error, lost) =
+            await downloadImage(client, ref, cancel: _stop.future, progress: (part) => say('Downloading $ref...', part));
+        if (_stop.isCompleted) return ('stopped', null);
+        if (lost) throw DockerError(DockerErrorKind.network, error!);
+        if (error != null) throw _Stop('$ref could not be downloaded: $error');
+        _downloaded.add(ref);
+        return ('download $ref', null);
+      }
     }
 
     if (plan.networks.isNotEmpty) {
@@ -248,7 +268,7 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
           if (there == null) throw _Stop('The network "${n.name}" is no longer on the server.');
         } else if (there == null) {
           say('Making the network ${n.name}...');
-          await client.createNetworkRaw(_marked(n.body));
+          await client.createNetworkRaw({..._marked(n.body), 'CheckDuplicate': true});
           return ('network ${n.name}', null);
         } else if (there.labels[kRunLabel] != _run) {
           throw _Stop('There is a network "${n.name}" on the server now that was made by someone else.');
@@ -271,7 +291,6 @@ class ComposeNotifier extends StateNotifier<ComposeRun?> {
       }
     }
 
-    DockerContainer? of(String service) => containers.where((c) => _isMine(c) && c.labels['com.docker.compose.service'] == service).firstOrNull;
     for (final s in plan.services) {
       final name = s.service.name;
       final c = of(name);

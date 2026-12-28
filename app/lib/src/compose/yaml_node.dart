@@ -39,6 +39,10 @@ class YamlReader {
   /// The file, or null when it cannot be read at all, which is then told
   /// through [problem].
   Node? read(String text) {
+    if (_hasGroupAsKey(text)) {
+      problem(1, 'A name in this file is a list or a group, which the app does not read');
+      return null;
+    }
     try {
       return _convert(loadYamlNode(text), 0);
     } on YamlException catch (e) {
@@ -50,6 +54,12 @@ class YamlReader {
     }
     return null;
   }
+
+  /// The YAML package works anchors out in full where one is used as a name,
+  /// which a few nested ones turn into minutes.
+  static bool _hasGroupAsKey(String text) =>
+      RegExp(r'\*\w').allMatches(text).length >= 10 &&
+      RegExp(r'(^|[{\[,])\s*(- +)*\?\s|[\]}]\s*:(\s|$)|\*[\w-]+\s+:', multiLine: true).hasMatch(text);
 
   /// Only the messages known not to repeat something from the file.
   static String _clean(String message) => switch (message) {
@@ -110,7 +120,10 @@ class YamlReader {
   /// package makes of it: to Compose `0644` is octal and `1_000` a number.
   static Object? plainOrQuoted(YamlScalar node) {
     if (node.style != ScalarStyle.PLAIN && node.style != ScalarStyle.ANY) return node.value is String ? node.value : '${node.value}';
-    final text = node.value is String ? node.value as String : node.span.text.trim();
+    // The span of a value begins with its anchor and its tag.
+    final marks = RegExp(r'^(?:[&!]\S*\s+)+').stringMatch(node.span.text) ?? '';
+    if (marks.contains('!') && node.value is String) return node.value;
+    final text = node.value is String ? node.value as String : node.span.text.substring(marks.length).trim();
     if (node.value == null) return null;
     switch (text) {
       case '' || '~' || 'null' || 'Null' || 'NULL':
@@ -131,16 +144,31 @@ class YamlReader {
         _ when digits.length > 1 && digits.startsWith('0') => int.tryParse(digits, radix: 8),
         _ => int.tryParse(digits),
       };
+      if (value == 0 && negative) return -0.0;
       if (value != null) return negative ? -value : value;
+      // Too long for a number here, and just right for Compose.
+      final big = BigInt.tryParse(digits);
+      if (big != null && !negative && big.bitLength <= 64) return '$big';
     }
     if (_float.hasMatch(text)) return double.tryParse(text.replaceAll('_', '')) ?? text;
     return text;
   }
 
+  /// Go writes 1234567.5 as 1.2345675e+06, and Compose is written in Go.
+  static String _goFloat(double d) {
+    final [digits, power] = d.toStringAsExponential().split('e');
+    final exponent = int.parse(power);
+    if (exponent >= -4 && exponent < 6) {
+      final plain = d.toString();
+      return plain.endsWith('.0') ? plain.substring(0, plain.length - 2) : plain;
+    }
+    return '${digits}e${exponent < 0 ? '-' : '+'}${'${exponent.abs()}'.padLeft(2, '0')}';
+  }
+
   /// How Compose writes a value where it wants a text, null for nothing.
   static Object? textOf(Object? value) => switch (value) {
         null => null,
-        final double d when d == d.roundToDouble() && d.abs() < 1e21 => d.toStringAsFixed(0),
+        final double d => _goFloat(d),
         final Object v => '$v',
       };
 }

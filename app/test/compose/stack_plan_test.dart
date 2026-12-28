@@ -52,14 +52,19 @@ Map<String, dynamic> _whole(PlannedService s) => {
 
 void main() {
   final variables = parseEnvFile(_read('vars.env')).map((k, v) => MapEntry(k, v ?? ''))..['NAME'] = 'nm';
-  final envFiles = {for (final f in ['one.env', 'two.env', 'three.env']) f: _read(f)};
-  for (final stack in ['basic', 'full', 'nets', 'vars', 'odd']) {
+  final envFiles = {for (final f in ['one.env', 'two.env', 'three.env', 'four.env']) f: _read(f)};
+  for (final stack in ['basic', 'full', 'nets', 'vars', 'odd', 'more']) {
     group('$stack.yml makes what Compose makes', () {
       late final file = readCompose(_read('$stack.yml'),
           name: stack, folder: '/tmp/stack', variables: variables, envFiles: envFiles);
       late final plan = planStack(file, const ServerLook());
       late final want = jsonDecode(_read('$stack.json')) as Map<String, dynamic>;
 
+      if (stack == 'more') {
+        // Compose hands "./data" on, and Docker then does not find it.
+        test('but for a bound volume that cannot work', () => expect(file.problems.single.text, contains('has to start with /')));
+        return;
+      }
       test('without a problem of the file', () => expect(file.problems, isEmpty));
       test('containers', () {
         final containers = want['containers'] as Map<String, dynamic>;
@@ -76,6 +81,16 @@ void main() {
       });
     });
   }
+
+  test('more.yml makes what Compose makes once its bound volume has a whole path', () {
+    final file = readCompose(_read('more.yml').replaceFirst('./data', '/data'), name: 'more', folder: '/tmp/stack', envFiles: envFiles);
+    expect(file.problems, isEmpty);
+    final want = jsonDecode(_read('more.json').replaceFirst('./data', '/data')) as Map<String, dynamic>;
+    final plan = planStack(file, const ServerLook());
+    expect(_plain(_whole(plan.services.single)), _plain((want['containers'] as Map)['more-a-1']));
+    expect({for (final v in plan.volumes) v.name: _plain(v.body)}, _plain(want['volumes']));
+    expect(plan.problems, isEmpty); // two times port 0 is any two free ones
+  });
 
   test('only containers have a hash', () {
     final plan = planStack(readCompose(_read('basic.yml'), name: 's', folder: '/x'), const ServerLook());
@@ -126,6 +141,7 @@ void main() {
       container('b', state: 'exited', ports: const [PortMapping(ip: '', privatePort: 1, publicPort: 8080, type: 'tcp')]),
     ]);
     expect(plan('services: {a: {image: x, ports: ["127.0.0.1:8080:80", "90"]}}', look).problems, isEmpty);
+    expect(plan('services: {a: {image: x, network_mode: host, ports: ["1:1"]}, b: {image: x, ports: ["1:1"]}}').problems, isEmpty);
   });
 
   test('its own leftover network is used again, and a volume with a word about it', () {
@@ -154,15 +170,24 @@ void main() {
           expect(warnings.join('\n'), contains(message));
         });
     warns('privileged: true', 'control the whole server: it is privileged');
-    warns('volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]', 'the Docker socket');
+    warns('volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]', 'socket of Docker');
     warns('volumes: ["/:/host"]', 'the folder /');
     warns('pid: host', 'all processes');
+    warns('devices: ["/dev/sda:/dev/sda"]', 'the device /dev/sda');
+    warns('volumes: ["/run/containerd/containerd.sock:/s"]', 'socket of Docker or another');
+    warns('volumes: ["/var/lib/docker/volumes:/v"]', '/var/lib/docker/volumes');
     warns('cap_add: [SYS_ADMIN]', 'CAP_SYS_ADMIN');
     warns('network_mode: host', 'network of the server directly');
     warns('volumes: ["./nginx.conf:/etc/nginx/nginx.conf"]', 'the file /srv/s/nginx.conf has to be on the server');
   });
 
+  test('warns about a volume that is really a folder of the server', () {
+    final p = plan('services: {a: {image: x, volumes: ["vv:/v"]}}\nvolumes: {vv: {driver_opts: {type: none, o: "ro,bind", device: /}}}');
+    expect(p.warnings.join(), contains('control the whole server: it gets the folder /'));
+  });
+
   test('an ordinary service has no warnings', () {
+    expect(plan('services: {a: {image: x, devices: ["/dev/dri:/dev/dri", "/dev/ttyUSB0:/dev/ttyUSB0"]}}').warnings, isEmpty);
     expect(plan('services: {a: {image: x, cap_add: [NET_ADMIN], volumes: ["./conf.d:/c", "./data:/d", "/srv/media:/m"]}}').warnings, isEmpty);
   });
 }

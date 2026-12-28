@@ -33,9 +33,11 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
   final _envFiles = <String, TextEditingController>{};
   Timer? _reading;
 
-  /// What the text alone leaves open, and what is left with the .env text.
+  /// What the text leaves open with everything filled in so far, and the
+  /// variables that have a field, also once that is filled in.
   ComposeNeeds _needs = const ComposeNeeds();
   List<String> _asked = const [];
+  List<String> _files = const [];
   List<Problem> _problems = const [];
   bool _looking = false;
   String _read = '';
@@ -58,13 +60,32 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
     super.dispose();
   }
 
+  String get _all => [_text, _dotEnv, ..._values.values, ..._envFiles.values].map((c) => c.text).join('\u0000');
+
   void _changed() {
-    if (_read == '${_text.text}\u0000${_dotEnv.text}') return; // only the cursor moved
+    if (_read == _all) return; // only the cursor moved
     _reading?.cancel();
     _reading = Timer(const Duration(milliseconds: 300), _ask);
     // The leave question depends on it.
     setState(() {});
   }
+
+  /// The file with all that is filled in. A field left blank is empty only
+  /// for the [last] reading; before that it is still open.
+  ComposeFile _filled({bool last = false, bool named = false, List<String>? asked}) => readCompose(
+        _text.text,
+        name: named && _needs.name ? _name.text : null,
+        folder: named ? _folder.text : null,
+        variables: {
+          ..._fromDotEnv(),
+          for (final name in asked ?? _asked)
+            if (last || _values[name]!.text.isNotEmpty) name: _values[name]!.text,
+        },
+        envFiles: {
+          for (final MapEntry(key: path, value: box) in _envFiles.entries)
+            if (box.text.trim().isNotEmpty) path: box.text,
+        },
+      );
 
   Map<String, String> _fromDotEnv() {
     try {
@@ -80,59 +101,64 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
   void _ask() {
     _reading?.cancel();
     if (!mounted) return;
-    _read = '${_text.text}\u0000${_dotEnv.text}';
     if (_text.text.trim().isEmpty) {
       return setState(() {
+        _read = _all;
         _needs = const ComposeNeeds();
         _asked = const [];
+        _files = const [];
       });
     }
-    final alone = readCompose(_text.text).needs;
-    final asked = readCompose(_text.text, variables: _fromDotEnv()).needs.variables;
-    for (final name in asked) {
-      _values[name] ??= TextEditingController();
+    // Which fields there are does not depend on what is in them, but a value
+    // can bring up a new one: a folder, the text of another file.
+    final given = _fromDotEnv();
+    final asked = <String>[], files = <String>[];
+    ComposeNeeds needs;
+    while (true) {
+      needs = _filled(asked: asked).needs;
+      final names = needs.variables.where((n) => !asked.contains(n) && !given.containsKey(n)).toList();
+      if (names.isEmpty) break;
+      for (final name in names) {
+        _values[name] ??= TextEditingController()..addListener(_changed);
+      }
+      asked.addAll(names);
     }
-    for (final path in alone.envFiles) {
-      _envFiles[path] ??= TextEditingController();
+    for (final path in readCompose(_text.text, variables: {...given, for (final n in asked) n: _values[n]!.text}).needs.envFiles) {
+      _envFiles[path] ??= TextEditingController()..addListener(_changed);
+      files.add(path);
     }
     setState(() {
-      _needs = alone;
+      _read = _all;
+      _needs = needs;
       _asked = asked;
+      _files = files;
     });
   }
 
   Future<void> _check() async {
     if (_looking) return;
     FocusScope.of(context).unfocus();
-    final before = (_needs.name, _needs.folder, _asked.length, _needs.envFiles.length);
+    String fields() => '${_needs.name} ${_needs.folder} $_asked $_files ${_needs.usesVariables}';
+    final before = fields();
     _ask();
     if (_text.text.trim().isEmpty) return _tell([const Problem(null, 'Paste the text of a Compose file first')]);
-    if (_dotEnv.text.trim().isNotEmpty && _needs.variables.isNotEmpty) {
+    if (_dotEnv.text.trim().isNotEmpty && _needs.usesVariables) {
       try {
         parseEnvFile(_dotEnv.text);
       } on ComposeError catch (e) {
-        return _tell([Problem(null, 'In the text of the .env file, line ${e.line}: ${e.text}')]);
+        return _tell([Problem(null, 'In the text of the .env file, line ${e.line ?? 1}: ${e.text}')]);
       }
     }
-    final file = readCompose(
-      _text.text,
-      name: _needs.name ? _name.text : null,
-      folder: _needs.folder ? _folder.text : null,
-      variables: {..._fromDotEnv(), for (final name in _asked) name: _values[name]!.text},
-      envFiles: {
-        for (final path in _needs.envFiles)
-          if (_envFiles[path]!.text.trim().isNotEmpty) path: _envFiles[path]!.text,
-      },
-    );
+    if (before != fields()) {
+      // The fields have only just come up, and nobody has seen them.
+      return _tell([const Problem(null, 'Look at the fields below the text first')]);
+    }
+    final file = _filled(last: true, named: true);
     final open = [
       if (file.needs.name) const Problem(null, 'Give the stack a name'),
       if (file.needs.folder) const Problem(null, 'Say which folder on the server ./ stands for'),
       for (final path in file.needs.envFiles) Problem(null, 'Paste the text of $path, or take it out of the file'),
     ];
-    if (open.isNotEmpty && before != (_needs.name, _needs.folder, _asked.length, _needs.envFiles.length)) {
-      // The fields have only just come up.
-      return _tell([const Problem(null, 'Fill in what is missing below the text')]);
-    }
     if (file.problems.isNotEmpty || open.isNotEmpty) return _tell([...open, ...file.problems]);
 
     final client = ref.read(dockerClientProvider);
@@ -176,6 +202,20 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (!mounted) return;
     if (data?.text?.isNotEmpty ?? false) {
+      if (_text.text.trim().isNotEmpty) {
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Replace the text?'),
+            content: const Text('What you copied takes the place of the whole Compose file here.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace')),
+            ],
+          ),
+        );
+        if (replace != true || !mounted) return;
+      }
       _text.text = data!.text!.replaceAll('\r\n', '\n');
       _problems = const [];
       _ask();
@@ -252,13 +292,18 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
               const SizedBox(height: 8),
               AppTextField(controller: _folder, label: 'Folder, such as /home/me/myapp', icon: Icons.folder_outlined, last: true),
             ],
-            if (_needs.variables.isNotEmpty) ...[
+            if (_needs.usesVariables) ...[
               heading('Variables'),
               _box(_dotEnv, 'Text of the .env file, if there is one'),
+              if (_asked.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('Every variable has a value or a default.', style: theme.textTheme.bodySmall),
+                ),
               if (_asked.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('Still without a value. What you leave blank is empty.', style: theme.textTheme.bodySmall),
+                  child: Text('These have no default. What you leave blank is empty.', style: theme.textTheme.bodySmall),
                 ),
               for (final name in _asked)
                 AppTextField(
@@ -270,7 +315,7 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
                   last: true,
                 ),
             ],
-            for (final path in _needs.envFiles) ...[
+            for (final path in _files) ...[
               heading('Text of $path'),
               KeyedSubtree(key: ValueKey('env file $path'), child: _box(_envFiles[path]!, 'The app cannot read it from the server')),
             ],
@@ -278,7 +323,8 @@ class _ComposeTextScreenState extends ConsumerState<ComposeTextScreen> {
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            // Above the keyboard too.
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
             child: FilledButton(
               onPressed: _looking ? null : _check,
               child: Text(_looking ? 'Looking at the server...' : 'Check'),

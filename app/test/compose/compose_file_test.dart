@@ -5,8 +5,9 @@ String _service(String settings) => 'services:\n  a:\n    image: x\n    ${settin
 
 void main() {
   /// The settings go under service `a` from line 4 on.
+  /// B is a variable that was left blank.
   void bad(String settings, String text, {int line = 4}) => test('stops at ${settings.replaceAll('\n', ' | ')}', () {
-        final file = readCompose(_service(settings), name: 's');
+        final file = readCompose(_service(settings), name: 's', variables: {'B': ''});
         expect(file.problems.map((p) => '$p').join('\n'), contains('Line $line: '), reason: settings);
         expect(file.problems.map((p) => p.text).join('\n'), contains(text), reason: settings);
       });
@@ -62,6 +63,18 @@ void main() {
   bad('tty: 5', 'true or false');
   bad(r'environment: {A: "5$ x"}', r'written $$');
   bad('image: y', 'there twice');
+  bad('restart: on-failure:99999999999999999999', 'too big');
+  bad('cpus: "NaN"', 'a number');
+  bad('cpus: 1e999', 'a number');
+  bad('mem_limit: 99999999999g', 'too big');
+  bad('mem_limit: "${'9' * 400}"', 'too big');
+  bad('stop_grace_period: ${'9' * 400}s', 'too big');
+  bad('command: a (b)', 'only a shell understands');
+  bad(r'command: a `b', 'not closed');
+  bad(r'command: a b\', r'ends with a \');
+  bad('devices: ["/dev/x:rwm"]', 'not a device');
+  bad('volumes: [{type: tmpfs, target: /t, tmpfs: {mode: "01777"}}]', 'without quotes');
+  bad(r'environment: ["A=${B:?told}"]', 'must not be empty');
 
   void broken(String what, String text, String message, {int? line}) => test('stops at $what', () {
         final file = readCompose(text, name: 's');
@@ -87,6 +100,8 @@ void main() {
     'x-0: &a0 [1,1,1,1,1,1,1,1,1,1]',
     for (var i = 1; i < 9; i++) 'x-$i: &a$i [${List.filled(10, '*a${i - 1}').join(',')}]',
   ].join('\n'), 'too big');
+  broken('groups used as names', ['x-a: &a0 [1]', for (var i = 1; i < 12; i++) 'x-$i: &a$i [${List.filled(10, '*a${i - 1}').join(',')}]', 'x-z:', '  ? *a11', '  : 1'].join('\n'),
+      'a list or a group');
   broken('deep nesting', '${'[' * 5000}${']' * 5000}', '');
   broken('an unknown volume driver setting', 'services: {a: {image: x}}\nvolumes: {v: {foo: 1}}', 'v: foo');
 
@@ -121,13 +136,35 @@ services:
     final file = readCompose(text);
     expect(file.needs.name, isTrue);
     expect(file.needs.folder, isTrue);
-    expect(file.needs.variables, ['TAG', 'PASS']);
+    expect(file.needs.variables, ['TAG', 'PASS', 'LONE']);
+    expect(file.needs.usesVariables, isTrue);
     expect(file.needs.envFiles, ['one.env']);
     final filled = readCompose(text, name: 's', folder: '/srv/s/', variables: {'TAG': '1', 'PASS': ''}, envFiles: {'one.env': 'Q=1'});
-    expect(filled.needs.isEmpty, isTrue);
+    expect(filled.needs.variables, ['LONE']);
+    expect(readCompose(text, name: 's', folder: '/s', variables: {'TAG': '1', 'PASS': '', 'LONE': 'x'}, envFiles: {'one.env': ''}).needs.isEmpty, isTrue);
     expect(filled.problems, isEmpty);
     expect(filled.services.single.host['Binds'], ['/srv/s/d:/d:rw']);
     expect(filled.services.single.body['Env'], ['Q=1', 'LONE', 'B=', 'C=11']);
+  });
+
+  test('knows when a .env file would count, also when every variable has a default', () {
+    bool uses(String settings) => readCompose(_service(settings), name: 's').needs.usesVariables;
+    expect(uses(r'environment: ["K=${SECRET:-changeme}"]'), isTrue);
+    expect(uses('environment: [K]'), isTrue);
+    expect(uses(r'environment: ["K=$$X"]'), isFalse);
+  });
+
+  test('a value can make a path relative, or name another file', () {
+    const text = 'services: {a: {image: x, volumes: ["\${LOC}:/d"], env_file: "\${STAGE}.env"}}';
+    final file = readCompose(text, name: 's', variables: {'LOC': './library', 'STAGE': 'prod'});
+    expect(file.needs.folder, isTrue);
+    expect(file.needs.envFiles, ['prod.env']);
+  });
+
+  test('numbers are written as Go writes them', () {
+    final env = readCompose(_service('environment: {A: .5, B: 5., D: +5, E: 0.00001, F: 0.0001, G: 1e-7, H: 1234567.0, I: 12345678901234567890, J: 1e21, K: 123456789012345678901234567890}'), name: 's')
+        .services.single.body['Env'];
+    expect(env, ['A=0.5', 'B=5', 'D=5', 'E=1e-05', 'F=0.0001', 'G=1e-07', 'H=1.234567e+06', 'I=12345678901234567890', 'J=1e+21', 'K=1.2345678901234568e+29']);
   });
 
   test('a folder has to be a whole path, and .. stays inside of it', () {

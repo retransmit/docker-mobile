@@ -179,12 +179,14 @@ class _Ports {
 
   void take(ComposeService s, List<Problem> problems) {
     final bindings = s.host['PortBindings'] as Map<String, List<Map<String, String>>>? ?? const {};
+    // Docker ignores the list there; the container has the ports it opens.
+    if (s.host['NetworkMode'] == 'host') return;
     final mine = <_Port>[];
     for (final MapEntry(key: inside, value: all) in bindings.entries) {
       for (final b in all) {
         // Nothing or a range: Docker picks one that is free.
         final port = int.tryParse(b['HostPort'] ?? '');
-        if (port == null) continue;
+        if (port == null || port == 0) continue;
         final protocol = inside.split('/').last, ip = b['HostIp'] ?? '';
         final other = [..._taken, ...mine].where((t) => t.port == port && t.protocol == protocol && _clash(t.ip, ip)).firstOrNull;
         if (other != null) {
@@ -198,6 +200,8 @@ class _Ports {
 }
 
 const _wholeServer = {'/', '/etc', '/root', '/boot', '/proc', '/sys', '/dev', '/usr', '/var', '/var/lib', '/var/lib/docker', '/run', '/var/run', '/home'};
+final _sockets = RegExp(r'/(docker|containerd|podman|crio|dockershim)\.sock$');
+final _disks = RegExp(r'^/dev/((sd|hd|vd|xvd|nvme|mmcblk|md|dm-|mapper|disk|loop|sg)|k?mem$|port$)');
 const _strongCaps = {'ALL', 'CAP_SYS_ADMIN', 'CAP_SYS_MODULE', 'CAP_SYS_PTRACE', 'CAP_SYS_RAWIO', 'CAP_DAC_READ_SEARCH', 'CAP_BPF'};
 
 void _warn(ComposeService s, List<String> warnings) {
@@ -205,7 +209,12 @@ void _warn(ComposeService s, List<String> warnings) {
   final reasons = [
     if (host['Privileged'] == true) 'it is privileged',
     for (final p in s.hostPaths)
-      if (p.path.endsWith('docker.sock')) 'it gets the Docker socket' else if (_wholeServer.contains(p.path)) 'it gets the folder ${p.path}',
+      if (_sockets.hasMatch(p.path))
+        'it gets the socket of Docker or another engine'
+      else if (_wholeServer.contains(p.path) || p.path.startsWith('/var/lib/docker/') || p.path.startsWith('/var/lib/containerd'))
+        'it gets the folder ${p.path}',
+    for (final d in (host['Devices'] as List? ?? const []).cast<Map>())
+      if (_disks.hasMatch('${d['PathOnHost']}')) 'it gets the device ${d['PathOnHost']}',
     if (host['PidMode'] == 'host') 'it sees all processes',
     for (final c in host['CapAdd'] as List? ?? const [])
       if (_strongCaps.contains(c)) 'it gets $c',

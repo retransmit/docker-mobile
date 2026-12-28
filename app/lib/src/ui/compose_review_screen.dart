@@ -153,11 +153,21 @@ class _ComposeReviewScreenState extends ConsumerState<ComposeReviewScreen> {
                     dense: true,
                     leading: Icon(icon),
                     title: Text(r.name),
+                    subtitle: _settings(r) == null ? null : Text(_settings(r)!),
                     trailing: MetaChip(r.there ? 'already there' : 'new'),
                   ),
               ]),
             ),
       ];
+
+  /// What the file sets for a network or a volume.
+  static String? _settings(PlannedResource r) {
+    final set = [
+      for (final MapEntry(:key, :value) in r.resource.body.entries)
+        if (key != 'Name' && value != false && !(value is Map && value.isEmpty)) '$key: ${value is String ? value : jsonEncode(value)}',
+    ];
+    return set.isEmpty ? null : set.join('\n');
+  }
 
   // During and after.
 
@@ -183,12 +193,14 @@ class _ComposeReviewScreenState extends ConsumerState<ComposeReviewScreen> {
         ];
       case ComposePhase.failed:
         return [
-          const _Heading(Icons.error_outline, 'Not finished'),
+          _Heading(Icons.error_outline, run.removal ? 'Not everything is removed' : 'Not finished'),
           _Say(run.reason ?? ''),
-          const _Say('What was made so far is still there.'),
-          FilledButton(onPressed: notifier.tryAgain, child: const Text('Try again')),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: notifier.removeMade, child: const Text('Remove what was made')),
+          _Say(run.removal ? 'The rest is still there.' : 'What was made so far is still there.'),
+          if (!run.removal) ...[
+            FilledButton(onPressed: notifier.tryAgain, child: const Text('Try again')),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton(onPressed: notifier.removeMade, child: Text(run.removal ? 'Go on removing' : 'Remove what was made')),
           const SizedBox(height: 8),
           close('Leave it as it is'),
         ];
@@ -308,9 +320,11 @@ class _ServiceCardState extends State<_ServiceCard> {
 
   static List<String> _volumes(Map<String, dynamic> host) => [
         for (final b in (host['Binds'] as List? ?? const []).cast<String>())
-          if (b.split(':') case [final from, final to, final how]) '$from to $to${how.startsWith('ro') ? ', read only' : ''}',
+          if (b.split(':') case [final from, final to, final how])
+            '$from to $to${[for (final o in how.split(',')) if (o != 'rw') ', ${o == 'ro' ? 'read only' : o}'].join()}',
         for (final m in (host['Mounts'] as List? ?? const []).cast<Map>())
-          '${m['Source'] ?? (m['Type'] == 'tmpfs' ? 'memory' : 'a volume without a name')} to ${m['Target']}${m['ReadOnly'] == true ? ', read only' : ''}',
+          '${m['Source'] ?? (m['Type'] == 'tmpfs' ? 'memory' : 'a volume without a name')} to ${m['Target']}${m['ReadOnly'] == true ? ', read only' : ''}'
+              '${[for (final o in ['BindOptions', 'VolumeOptions', 'TmpfsOptions']) if (m[o] != null) ', ${jsonEncode(m[o])}'].join()}',
       ];
 
   @override
@@ -330,6 +344,16 @@ class _ServiceCardState extends State<_ServiceCard> {
     final policy = host['RestartPolicy'] as Map?;
     final env = (s.body['Env'] as List? ?? const []).cast<String>();
     final more = <String>[
+      for (final MapEntry(key: other, value: d) in s.dependsOn.entries)
+        'Waits for $other${switch (d.condition) { 'service_healthy' => ' to be healthy', 'service_completed_successfully' => ' to finish', _ => '' }}',
+      for (final MapEntry(key: network, value: endpoint) in s.networks.entries)
+        for (final part in [
+          for (final a in endpoint['Aliases'] as List)
+            if (a != s.containerName && a != s.name) 'also called $a',
+          for (final ip in (endpoint['IPAMConfig'] as Map? ?? const {}).values) 'address $ip',
+          if (endpoint['MacAddress'] != null) 'MAC address ${endpoint['MacAddress']}',
+        ])
+          'In $network: $part',
       for (final MapEntry(:key, :value) in {
         for (final e in s.body.entries) if (!_hidden.contains(e.key)) e.key: e.value,
         for (final e in host.entries) if (!_shown.contains(e.key)) e.key: e.value,
@@ -349,7 +373,9 @@ class _ServiceCardState extends State<_ServiceCard> {
           row('Volumes', _volumes(host)),
           row('Networks', s.networks.isEmpty ? ['${host['NetworkMode'] ?? ''}'] : s.networks.keys.toList()),
           row('Restart', [
-            policy == null || policy['Name'] == 'no' ? 'never by itself' : '${policy['Name']}',
+            policy == null || policy['Name'] == 'no'
+                ? 'never by itself'
+                : '${policy['Name']}${policy['MaximumRetryCount'] == null ? '' : ', at most ${policy['MaximumRetryCount']} times'}',
           ]),
           if (env.isNotEmpty)
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
