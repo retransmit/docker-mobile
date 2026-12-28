@@ -10,6 +10,7 @@ import '../../api/docker_error.dart';
 import '../duplex_exec_channel.dart';
 import '../timeouts.dart';
 import '../transport.dart';
+import '../upload.dart';
 import 'ssh_connection.dart';
 import 'stream_http.dart';
 
@@ -79,6 +80,49 @@ class SshTransport implements Transport {
   Future<http.Response> post(String path,
           {Map<String, String>? query, Object? body, Map<String, String>? headers}) =>
       _send('POST', path, query: query, body: body, headers: headers);
+
+  @override
+  Future<http.Response> put(String path,
+      {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) async {
+    final watched = UploadBody(body);
+    var cancelled = false;
+    final ended = Completer<Never>()..future.ignore();
+    void stop() {
+      cancelled = true;
+      if (!ended.isCompleted) ended.completeError(StateError('stopped'));
+    }
+
+    unawaited(cancel?.then((_) => stop()));
+    unawaited(watched.stuck.then((_) => stop()));
+    Duplex? conn;
+    try {
+      // On a half open connection this stands still, and nothing else ends it.
+      final opening = _openDuplex();
+      final Duplex open;
+      try {
+        open = conn = await Future.any<Duplex>([opening.timeout(headerTimeout), ended.future]);
+      } catch (_) {
+        opening.then((late) => late.close()).ignore();
+        rethrow;
+      }
+      writeHttpRequest(open.add, method: 'PUT', path: _pathWithQuery(path, query), headers: {
+        'Content-Type': 'application/x-tar',
+        'Content-Length': '$length',
+      });
+      final sent = open.addStream(watched.read());
+      // Docker can also answer before all is sent, when it does not want it.
+      final answer = readBufferedResponse(open.input);
+      sent.ignore();
+      final r = await Future.any([answer, sent.then((_) => answer), ended.future]);
+      return http.Response.bytes(r.body, r.statusCode, headers: r.headers);
+    } catch (e, st) {
+      final told = uploadError(e, watched, cancelled: cancelled);
+      Error.throwWithStackTrace(identical(told, e) ? mapSshError(e) : told, st);
+    } finally {
+      watched.done();
+      await conn?.close();
+    }
+  }
 
   /// Opens a dial-stdio channel, writes one request and reads the response
   /// head, all under a single [budget]: on a half-open SSH connection the

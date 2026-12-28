@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:docker_mobile/main.dart';
+import 'package:docker_mobile/src/lock/app_lock.dart';
+import 'package:docker_mobile/src/storage/lock_store.dart';
 import 'package:docker_mobile/src/connect/pair_flow.dart';
 import 'package:docker_mobile/src/pairing/pairing_client.dart';
 import 'package:docker_mobile/src/pairing/pairing_link.dart';
@@ -58,6 +60,7 @@ class _App {
         transportFactoryProvider.overrideWithValue(factory),
         lifecycleSourceProvider.overrideWithValue(ManualLifecycleSource()),
         reconnectPolicyProvider.overrideWithValue(immediatePolicy()),
+        lockStoreProvider.overrideWithValue(InMemoryLockStore()),
         openedLinksProvider.overrideWithValue(links.stream),
         pairProvider.overrideWithValue((r) {
           requests.add(r);

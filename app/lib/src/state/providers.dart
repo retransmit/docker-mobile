@@ -9,6 +9,8 @@ import '../api/models/docker_network.dart';
 import '../api/models/docker_volume.dart';
 import '../api/models/image_detail.dart';
 import '../api/models/system_info.dart';
+import '../files/container_files.dart';
+import '../files/listing.dart';
 import '../session/docker_session.dart';
 import '../session/events_hub.dart';
 import '../session/lifecycle_source.dart';
@@ -246,6 +248,28 @@ final systemDashboardProvider =
   return (info: results[0] as SystemInfo, version: results[1] as VersionInfo, df: results[2] as DiskUsage);
 });
 
+/// What the server has.
+typedef ServerSize = ({int memory, int cpus});
+
+final serverSizeProvider = FutureProvider.autoDispose<ServerSize>((ref) async {
+  final info = await resourceClient(ref).getInfo();
+  return (memory: info.memTotal, cpus: info.ncpu);
+});
+
+/// The memory a container uses now; null when it does not run or does not say.
+final memoryNowProvider = FutureProvider.autoDispose.family<int?, String>((ref, id) async {
+  try {
+    final stats = await resourceClient(ref).streamContainerStats(id).first.timeout(const Duration(seconds: 6));
+    return stats.memoryUsed > 0 ? stats.memoryUsed : null;
+  } catch (_) {
+    return null;
+  }
+});
+
+/// What is in a folder of a container.
+final folderProvider = FutureProvider.autoDispose.family<Folder, (String containerId, String path)>(
+    (ref, at) => readFolder(resourceClient(ref), at.$1, at.$2));
+
 /// Every provider that shows daemon data. A reconnect refreshes them all.
 final List<ProviderOrFamily> resourceProviders = [
   containersProvider,
@@ -259,4 +283,7 @@ final List<ProviderOrFamily> resourceProviders = [
   volumesProvider,
   volumeDetailProvider,
   systemDashboardProvider,
+  serverSizeProvider,
+  memoryNowProvider,
+  folderProvider,
 ];

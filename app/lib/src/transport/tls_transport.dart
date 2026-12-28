@@ -12,6 +12,7 @@ import '../api/docker_error.dart';
 import 'duplex_exec_channel.dart';
 import 'timeouts.dart';
 import 'transport.dart';
+import 'upload.dart';
 
 export 'duplex_exec_channel.dart' show SocketExecChannel;
 
@@ -41,6 +42,11 @@ class TlsTransport implements Transport {
   @override
   Future<http.Response> get(String path, {Map<String, String>? query}) =>
       _client.get(baseUri.replace(path: path, queryParameters: query));
+
+  @override
+  Future<http.Response> put(String path,
+      {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) =>
+      uploadHttp(_client, baseUri.replace(path: path, queryParameters: query), body: body, length: length, cancel: cancel);
 
   @override
   Future<http.Response> delete(String path, {Map<String, String>? query}) =>

@@ -19,3 +19,6 @@ const Duration kLongRequestTimeout = Duration(minutes: 10);
 /// Budget for a stream's response headers to arrive (applied in transports).
 /// Stream bodies never time out.
 const Duration kStreamHeaderTimeout = Duration(seconds: 30);
+
+/// An upload that sends nothing for this long is given up.
+const Duration kUploadStall = Duration(seconds: 60);

@@ -28,6 +28,11 @@ abstract class Transport {
   /// Streamed POST (e.g. image pull/build/load progress). Cancel closes it.
   Stream<List<int>> postStream(String path, {Map<String, String>? query, Object? body});
 
+  /// PUT of [length] bytes that are sent as they come. An error of [body] is
+  /// passed on; [cancel] ends the upload and leaves everything else alone.
+  Future<http.Response> put(String path,
+      {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel});
+
   /// Closes the underlying client/connection. Best-effort; safe to call once.
   Future<void> close();
 }

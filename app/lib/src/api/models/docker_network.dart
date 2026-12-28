@@ -4,13 +4,17 @@ class DockerNetwork {
   final String driver;
   final String scope;
   final Map<String, String> labels;
-  const DockerNetwork({required this.id, required this.name, required this.driver, required this.scope, this.labels = const {}});
+
+  /// Of a Swarm network: whether a single container can join it.
+  final bool attachable;
+  const DockerNetwork({required this.id, required this.name, required this.driver, required this.scope, this.labels = const {}, this.attachable = false});
 
   factory DockerNetwork.fromJson(Map<String, dynamic> json) => DockerNetwork(
         id: json['Id'] as String? ?? '',
         name: json['Name'] as String? ?? '',
         driver: json['Driver'] as String? ?? '',
         scope: json['Scope'] as String? ?? '',
+        attachable: json['Attachable'] as bool? ?? false,
         labels: (json['Labels'] as Map?)?.map((k, v) => MapEntry('$k', '${v ?? ''}')) ?? const {},
       );
 }

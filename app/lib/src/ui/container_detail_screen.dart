@@ -11,10 +11,13 @@ import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
 import 'widgets/write_gate.dart';
+import 'files_screen.dart';
 import 'logs_screen.dart';
 import 'route_is_open.dart';
 import 'exec_screen.dart';
 import 'update_screen.dart';
+import 'container_limits_screen.dart';
+import 'container_networks_screen.dart';
 import 'container_stats_screen.dart';
 
 /// Runs [action] and reports how it went. [doing] is shown until it is done;
@@ -153,6 +156,23 @@ class _Body extends ConsumerWidget {
           _InfoCard('Storage', [
             _InfoRow('Mounts', detail.mounts.map((m) => '${m.source}:${m.destination}${m.rw ? '' : ' (ro)'}').join('\n'), mono: true),
           ]),
+        Card(
+          child: Column(children: [
+            for (final (icon, title, screen) in <(IconData, String, Widget)>[
+              // A container can hold passwords: not for a phone with read-only access.
+              if (!ref.watch(readOnlyProvider))
+                (Icons.folder_outlined, 'Files', FilesScreen(containerId: containerId, containerName: containerName)),
+              (Icons.hub_outlined, 'Networks', ContainerNetworksScreen(containerId: containerId, containerName: containerName)),
+              (Icons.speed, 'Limits and restart', ContainerLimitsScreen(containerId: containerId, containerName: containerName)),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(title),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen)),
+              ),
+          ]),
+        ),
         // Environment (collapsed)
         if (detail.env.isNotEmpty) _EnvCard(env: detail.env),
         const SizedBox(height: 8),

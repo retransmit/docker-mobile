@@ -39,6 +39,29 @@ void main() {
     expect(reqText.endsWith('{"k":"v"}'), isTrue);
   });
 
+  test('an upload on a channel that never opens can be stopped, and ends by itself', () async {
+    final opening = Completer<Duplex>();
+    var closed = false;
+    final t = SshTransport(openDuplex: () => opening.future);
+    final cancel = Completer<void>();
+    final put = expectLater(t.put('/x', body: const Stream.empty(), length: 0, cancel: cancel.future), throwsA(isA<DockerError>()));
+    cancel.complete();
+    await put;
+    opening.complete(_duplex(const [], [], onClose: () => closed = true));
+    await pumpEventQueue();
+    expect(closed, isTrue);
+    fakeAsync((time) {
+      Object? error;
+      SshTransport(openDuplex: () => Completer<Duplex>().future)
+          .put('/x', body: const Stream.empty(), length: 0)
+          .then((_) {}, onError: (Object e) {
+        error = e;
+      });
+      time.elapse(const Duration(minutes: 2));
+      expect(error, isA<DockerError>());
+    });
+  });
+
   test('delete passes query', () async {
     final written = <int>[];
     final t = SshTransport(openDuplex: () async =>

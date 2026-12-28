@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../lock/app_lock.dart';
 import '../pairing/pairing_link.dart';
 import '../storage/profile_store.dart';
 import '../ui/pairing/pair_screen.dart';
@@ -54,6 +55,9 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   /// only when it is built: two links can come before that.
   bool _open = false;
 
+  /// Came while the app was locked, and waits for the unlock.
+  String? _waiting;
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +72,10 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
 
   Future<void> _onLink(String text) async {
     if (!mounted || !PairingLink.looksLikeOne(text)) return;
+    if (ref.read(appLockProvider).locked) {
+      _waiting = text;
+      return;
+    }
     // Nothing may slip in under the user's finger.
     if (_open || ref.read(pairingInProgressProvider).screens > 0) return;
     final PairingLink link;
@@ -88,5 +96,13 @@ class _PairLinkHostState extends ConsumerState<PairLinkHost> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    ref.listen(appLockProvider.select((s) => s.locked), (_, locked) {
+      final link = _waiting;
+      if (locked || link == null) return;
+      _waiting = null;
+      _onLink(link);
+    });
+    return widget.child;
+  }
 }

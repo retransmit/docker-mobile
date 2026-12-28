@@ -198,3 +198,5 @@ jobs:
         run: app/e2e/update.sh docker-mobile-agent:e2e
       - name: Stacks from Compose text
         run: app/e2e/compose.sh docker-mobile-agent:e2e
+      - name: Networks, limits and files
+        run: app/e2e/options.sh docker-mobile-agent:e2e

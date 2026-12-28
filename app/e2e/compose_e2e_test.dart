@@ -59,6 +59,10 @@ class _Cut implements Transport {
   @override
   Future<http.Response> delete(String path, {Map<String, String>? query}) => _through(() => real.delete(path, query: query));
   @override
+  Future<http.Response> put(String path,
+          {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) =>
+      _through(() => real.put(path, query: query, body: body, length: length, cancel: cancel));
+  @override
   Stream<List<int>> stream(String path, {Map<String, String>? query}) => real.stream(path, query: query);
   @override
   Stream<List<int>> postStream(String path, {Map<String, String>? query, Object? body}) =>
