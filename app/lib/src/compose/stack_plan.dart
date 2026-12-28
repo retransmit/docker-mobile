@@ -199,7 +199,27 @@ class _Ports {
   }
 }
 
-const _wholeServer = {'/', '/etc', '/root', '/boot', '/proc', '/sys', '/dev', '/usr', '/var', '/var/lib', '/var/lib/docker', '/run', '/var/run', '/home'};
+/// Whoever can write in one of these, or in anything below it, can become
+/// root on the server; and most of them hold secrets.
+const _system = [
+  '/bin', '/boot', '/dev', '/etc', '/lib', '/lib64', '/opt/containerd', '/proc', '/root', '/run', '/sbin', '/sys', '/usr', //
+  '/var/lib/containerd', '/var/lib/docker', '/var/run', '/var/spool/cron',
+];
+
+/// Below those, but usual and harmless.
+const _harmless = [
+  '/dev/bus/usb', '/dev/serial', '/dev/dri', '/dev/input', '/dev/net/tun', '/dev/shm', '/dev/snd', '/etc/localtime', '/etc/timezone', //
+  '/lib/modules', '/run/udev', '/usr/share/zoneinfo',
+];
+
+bool _opensServer(String path) {
+  bool within(String folder) => path == folder || path.startsWith('$folder/');
+  // One that holds such a folder is no better.
+  bool holds(String folder) => path == '/' || folder.startsWith('$path/');
+  if (path == '/home' || _system.any(holds) || path.split('/').contains('.ssh')) return true;
+  return _system.any(within) && !_harmless.any(within) && !path.startsWith('/dev/tty');
+}
+
 final _sockets = RegExp(r'/(docker|containerd|podman|crio|dockershim)\.sock$');
 final _disks = RegExp(r'^/dev/((sd|hd|vd|xvd|nvme|mmcblk|md|dm-|mapper|disk|loop|sg)|k?mem$|port$)');
 const _strongCaps = {'ALL', 'CAP_SYS_ADMIN', 'CAP_SYS_MODULE', 'CAP_SYS_PTRACE', 'CAP_SYS_RAWIO', 'CAP_DAC_READ_SEARCH', 'CAP_BPF'};
@@ -211,7 +231,9 @@ void _warn(ComposeService s, List<String> warnings) {
     for (final p in s.hostPaths)
       if (_sockets.hasMatch(p.path))
         'it gets the socket of Docker or another engine'
-      else if (_wholeServer.contains(p.path) || p.path.startsWith('/var/lib/docker/') || p.path.startsWith('/var/lib/containerd'))
+      else if (_disks.hasMatch(p.path))
+        'it gets the device ${p.path}'
+      else if (_opensServer(p.path))
         'it gets the folder ${p.path}',
     for (final d in (host['Devices'] as List? ?? const []).cast<Map>())
       if (_disks.hasMatch('${d['PathOnHost']}')) 'it gets the device ${d['PathOnHost']}',

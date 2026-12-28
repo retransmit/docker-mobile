@@ -18,6 +18,8 @@ void writeHttpRequest(
   Map<String, String>? headers,
   List<int>? body,
 }) {
+  // A space or a line break would begin something else, even another request.
+  if (path.contains(RegExp(r'[\x00-\x20\x7f]'))) throw ArgumentError.value(path.length, 'path', 'has a character that is not allowed');
   final sb = StringBuffer()
     ..write('$method $path HTTP/1.1\r\n')
     ..write('Host: docker\r\n');

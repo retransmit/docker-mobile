@@ -265,7 +265,7 @@ class DockerApiClient {
       _ensure(await _post('/volumes/create', body: body), ok: const {201});
 
   Future<void> connectNetwork(String network, String containerId, Map<String, dynamic> endpoint) async => _ensure(
-      await _post('/networks/$network/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
+      await _post('/networks/${Uri.encodeComponent(network)}/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
       ok: const {200});
 
   /// [policy] as in HostConfig: whether Docker starts the container by itself.

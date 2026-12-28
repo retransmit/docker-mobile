@@ -9,6 +9,14 @@ void main() {
     expect(ascii.decode(out), 'GET /version HTTP/1.1\r\nHost: docker\r\n\r\n');
   });
 
+  test('writeHttpRequest refuses a path that would end the line, before anything is written', () {
+    for (final path in ['/networks/a b/connect', '/networks/a\r\nX: y', '/a\n', '/a\u0000', '/a\u007f']) {
+      final out = <int>[];
+      expect(() => writeHttpRequest(out.addAll, method: 'GET', path: path), throwsArgumentError, reason: path);
+      expect(out, isEmpty);
+    }
+  });
+
   test('writeHttpRequest serializes a POST with a JSON body + Content-Length', () {
     final out = <int>[];
     final body = utf8.encode('{"k":"v"}');

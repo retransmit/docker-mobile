@@ -62,7 +62,7 @@ void main() {
 
       if (stack == 'more') {
         // Compose hands "./data" on, and Docker then does not find it.
-        test('but for a bound volume that cannot work', () => expect(file.problems.single.text, contains('has to start with /')));
+        test('but for a bound volume that cannot work', () => expect(file.problems.single.text, contains('have to start with /')));
         return;
       }
       test('without a problem of the file', () => expect(file.problems, isEmpty));
@@ -184,6 +184,30 @@ void main() {
   test('warns about a volume that is really a folder of the server', () {
     final p = plan('services: {a: {image: x, volumes: ["vv:/v"]}}\nvolumes: {vv: {driver_opts: {type: none, o: "ro,bind", device: /}}}');
     expect(p.warnings.join(), contains('control the whole server: it gets the folder /'));
+  });
+
+  for (final (options, what) in const [
+    ('type: none, o: bind, device: /etc', 'the folder /etc'),
+    ('type: ext4, device: /dev/sda1', 'the device /dev/sda1'),
+    ('type: none, o: "rw, bind", device: /root/.ssh', 'the folder /root/.ssh'),
+    ('type: overlay, o: "lowerdir+=/etc,upperdir=/a", device: overlay', 'the folder /etc'),
+    ('type: overlay, o: "lowerdir=/,upperdir=/a", device: overlay', 'the folder /'),
+  ]) {
+    test('warns about a volume with $options', () {
+      final p = plan('services: {a: {image: x, volumes: ["vv:/v"]}}\nvolumes: {vv: {driver_opts: {$options}}}');
+      expect(p.warnings.join(), contains('control the whole server: it gets $what'));
+    });
+  }
+
+  for (final path in ['/etc/shadow', '/root/.ssh', '/proc/1', '/boot/efi', '/dev/sda', '/run/systemd', '/var/run/docker', '/usr/bin', '/home/me/.ssh', '/etc/cron.d', '/var/spool', '/opt', '/var', '/home']) {
+    test('warns about $path', () {
+      expect(plan('services: {a: {image: x, volumes: ["$path:/x"]}}').warnings.join(), contains('control the whole server'));
+    });
+  }
+
+  test('says nothing about harmless paths below such folders', () {
+    const paths = ['/etc/localtime', '/etc/timezone', '/dev/dri', '/dev/ttyUSB0', '/dev/shm', '/dev/net/tun', '/usr/share/zoneinfo', '/run/udev', '/home/me/docker/x', '/var/log/nginx'];
+    expect(plan('services: {a: {image: x, volumes: [${paths.map((p) => '"$p:/m$p:ro"').join(', ')}]}}').warnings, isEmpty);
   });
 
   test('an ordinary service has no warnings', () {
