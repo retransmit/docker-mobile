@@ -1,0 +1,71 @@
+name: full
+services:
+  a:
+    image: alpine:3.20
+    command: ["sleep", "1 2", "3"]
+    entrypoint: /bin/sh -x
+    user: "1000:1000"
+    working_dir: /w
+    hostname: ha
+    restart: on-failure:3
+    healthcheck: {test: curl x, interval: 1m30s, timeout: 5s, retries: 3, start_period: 1h, start_interval: 500ms}
+    logging: {driver: json-file, options: {max-size: 10m, max-file: 3}}
+    devices: ["/dev/dri:/dev/dri", "/dev/x:/dev/y:r", "/dev/z"]
+    cap_add: [NET_ADMIN, SYS_TIME]
+    cap_drop: [ALL]
+    privileged: true
+    read_only: true
+    tmpfs: ["/run", "/tmp:size=1m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    extra_hosts: ["h:1.2.3.4", "g=host-gateway"]
+    dns: 1.1.1.1
+    shm_size: 64m
+    mem_limit: 1.5g
+    cpus: 0.5
+    ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 500}
+    sysctls: [net.core.somaxconn=1024]
+    init: true
+    tty: true
+    stdin_open: true
+    stop_grace_period: 1m
+    stop_signal: SIGINT
+    group_add: [audio, 10]
+    ipc: private
+    pid: host
+    labels: {x: 1, y: true, z: }
+  b:
+    image: alpine:3.20
+    healthcheck: {test: [CMD, curl, x]}
+    tmpfs: /run
+    sysctls: {net.core.somaxconn: 1024}
+    extra_hosts: {h: 1.2.3.4}
+    dns: [1.1.1.1, 8.8.8.8]
+    restart: always
+    deploy: {resources: {limits: {cpus: "0.25", memory: 256M, pids: 100}}}
+    ports:
+      - {target: 80, published: "8081", protocol: tcp, host_ip: 127.0.0.1}
+      - {target: 81, published: 8082}
+      - target: 82
+    volumes:
+      - {type: bind, source: ./q, target: /q, read_only: true}
+      - {type: bind, source: /p, target: /p, bind: {create_host_path: true, propagation: rslave}}
+      - {type: volume, source: v, target: /v}
+      - {type: volume, source: v, target: /v2, volume: {nocopy: true}}
+      - {type: volume, target: /anon}
+      - {type: tmpfs, target: /t, tmpfs: {size: 1m, mode: 0755}}
+  c:
+    image: alpine:3.20
+    healthcheck: {disable: true}
+    network_mode: host
+    restart: "no"
+    ipc: shareable
+    shm_size: 67108864
+    mem_limit: 10485760
+  d:
+    image: alpine:3.20
+    network_mode: none
+    healthcheck: {test: NONE}
+    command: ""
+    entrypoint: []
+volumes:
+  v: {driver: local, driver_opts: {type: tmpfs, device: tmpfs, o: size=1m}, labels: {q: 1}}

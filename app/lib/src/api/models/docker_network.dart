@@ -3,13 +3,15 @@ class DockerNetwork {
   final String name;
   final String driver;
   final String scope;
-  const DockerNetwork({required this.id, required this.name, required this.driver, required this.scope});
+  final Map<String, String> labels;
+  const DockerNetwork({required this.id, required this.name, required this.driver, required this.scope, this.labels = const {}});
 
   factory DockerNetwork.fromJson(Map<String, dynamic> json) => DockerNetwork(
         id: json['Id'] as String? ?? '',
         name: json['Name'] as String? ?? '',
         driver: json['Driver'] as String? ?? '',
         scope: json['Scope'] as String? ?? '',
+        labels: (json['Labels'] as Map?)?.map((k, v) => MapEntry('$k', '${v ?? ''}')) ?? const {},
       );
 }
 

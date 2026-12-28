@@ -1,0 +1,24 @@
+name: nets
+services:
+  a:
+    image: alpine:3.20
+    networks:
+      front:
+      back: {aliases: [x, y], ipv4_address: 10.97.0.5, priority: 5}
+      outside: {mac_address: "02:42:ac:11:00:02"}
+  b:
+    image: alpine:3.20
+    networks: [back]
+    depends_on:
+      a: {condition: service_healthy}
+      c: {condition: service_completed_successfully, required: false}
+  c:
+    image: alpine:3.20
+    network_mode: service:a
+    pid: service:a
+  d:
+    image: alpine:3.20
+networks:
+  front: {driver: bridge, internal: true, labels: {k: v}, driver_opts: {com.docker.network.bridge.name: dmfront}, attachable: true}
+  back: {name: back-net, enable_ipv6: false, ipam: {driver: default, config: [{subnet: 10.97.0.0/24, gateway: 10.97.0.1, ip_range: 10.97.0.128/25}]}}
+  outside: {external: true, name: dmout}

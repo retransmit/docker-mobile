@@ -1,0 +1,120 @@
+{
+ "connects": [],
+ "containers": {
+  "nm-a": {
+   "Env": [
+    "IDX=1000",
+    "D=1 \"q\"",
+    "X=5",
+    "ID=1000",
+    "V=1z",
+    "F=a",
+    "Q=2",
+    "E=",
+    "T=a",
+    "R=a b",
+    "S=x\ny",
+    "TWO=2",
+    "TZ=Europe/Berlin",
+    "Y=a#b",
+    "W=${Q}",
+    "Z=a=b"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "HostConfig": {
+    "NetworkMode": "vars_default",
+    "PortBindings": {
+     "80/tcp": [
+      {
+       "HostPort": "8090"
+      }
+     ]
+    },
+    "ReadonlyRootfs": true,
+    "RestartPolicy": {
+     "Name": "always"
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "vars",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "a"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "vars_default": {
+      "Aliases": [
+       "nm-a",
+       "a"
+      ]
+     }
+    }
+   }
+  },
+  "vars-b-1": {
+   "Env": [
+    "X=5",
+    "F=a",
+    "D=1 \"q\"",
+    "M4=1000/$ID/${ID}",
+    "M3=1000-x",
+    "V=1z",
+    "TZ=UTC",
+    "Q=1",
+    "Y=a#b",
+    "S=x\ny",
+    "E=",
+    "IDX=1000",
+    "ID=1000",
+    "M2=setset",
+    "M1=dashcoloncolon",
+    "Z=a=b",
+    "R=a b",
+    "W=${Q}",
+    "T=a"
+   ],
+   "HostConfig": {
+    "NetworkMode": "vars_default",
+    "RestartPolicy": {
+     "Name": "always"
+    }
+   },
+   "Hostname": "hb",
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "vars",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "b"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "vars_default": {
+      "Aliases": [
+       "vars-b-1",
+       "b"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "networks": {
+  "vars_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "vars"
+   },
+   "Name": "vars_default"
+  }
+ },
+ "volumes": {}
+}

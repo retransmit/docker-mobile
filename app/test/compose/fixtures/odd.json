@@ -1,0 +1,256 @@
+{
+ "connects": [],
+ "containers": {
+  "odd-a-1": {
+   "Cmd": [
+    "a",
+    "",
+    "bcd",
+    "e\"f",
+    "g\\h",
+    "i"
+   ],
+   "Env": [
+    "B=1",
+    "E=a\\nb",
+    "EMPTY=",
+    "K=",
+    "C=multi\nline",
+    "A=1000",
+    "G=a $ b",
+    "NAME2=dflt",
+    "F=a\tb\\c$Q",
+    "ID=1000",
+    "Q=1",
+    "NOPE"
+   ],
+   "ExposedPorts": {
+    "4000/tcp": {},
+    "4001/tcp": {},
+    "6060/tcp": {},
+    "7000/udp": {},
+    "7001/udp": {},
+    "81/tcp": {},
+    "82/tcp": {},
+    "90/tcp": {},
+    "90/udp": {}
+   },
+   "HostConfig": {
+    "Binds": [
+     "v-1000:/ro:ro",
+     "dmoldvol:/old:rw",
+     "ext:/ext:rw",
+     "/c:/c:rw",
+     "v-1000:/v:rw,Z",
+     "/k:/k:rw,z"
+    ],
+    "Mounts": [
+     {
+      "BindOptions": {
+       "CreateMountpoint": true,
+       "Propagation": "rslave"
+      },
+      "Source": "/s",
+      "Target": "/s",
+      "Type": "bind"
+     },
+     {
+      "ReadOnly": true,
+      "Source": "v-1000",
+      "Target": "/w",
+      "Type": "volume",
+      "VolumeOptions": {
+       "NoCopy": true
+      }
+     },
+     {
+      "Source": "/n",
+      "Target": "/n",
+      "Type": "bind"
+     },
+     {
+      "Source": "v-1000",
+      "Target": "/sub",
+      "Type": "volume",
+      "VolumeOptions": {
+       "Subpath": "s/t"
+      }
+     },
+     {
+      "BindOptions": {
+       "CreateMountpoint": true,
+       "Propagation": "rshared"
+      },
+      "ReadOnly": true,
+      "Source": "/r",
+      "Target": "/r",
+      "Type": "bind"
+     }
+    ],
+    "NetworkMode": "odd_a",
+    "PidsLimit": 50,
+    "PortBindings": {
+     "4000/tcp": [
+      {}
+     ],
+     "4001/tcp": [
+      {}
+     ],
+     "6060/tcp": [
+      {
+       "HostPort": "6060"
+      }
+     ],
+     "7000/udp": [
+      {
+       "HostIp": "0.0.0.0",
+       "HostPort": "7000"
+      }
+     ],
+     "7001/udp": [
+      {
+       "HostIp": "0.0.0.0",
+       "HostPort": "7001"
+      }
+     ],
+     "90/tcp": [
+      {
+       "HostPort": "8000-8002"
+      }
+     ]
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "b:service_started:true",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "odd",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "a"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "odd_a": {
+      "Aliases": [
+       "odd-a-1",
+       "a"
+      ]
+     },
+     "odd_b": {
+      "Aliases": [
+       "odd-a-1",
+       "a"
+      ]
+     },
+     "odd_default": {
+      "Aliases": [
+       "odd-a-1",
+       "a"
+      ]
+     }
+    }
+   }
+  },
+  "odd-b-1": {
+   "Entrypoint": [
+    "sh",
+    ""
+   ],
+   "Healthcheck": {
+    "Test": [
+     "CMD-SHELL",
+     "a b"
+    ]
+   },
+   "HostConfig": {
+    "IpcMode": "container:3b9b8b9e8ae571c7eb34b66b6b20f7d54caae439f36d082aa80e3e8dd1e51ead",
+    "Memory": 536870912,
+    "NanoCpus": 2000000000,
+    "NetworkMode": "odd_default",
+    "PidMode": "container:3b9b8b9e8ae571c7eb34b66b6b20f7d54caae439f36d082aa80e3e8dd1e51ead",
+    "ShmSize": 1610612736,
+    "Tmpfs": {
+     "/a": "ro",
+     "/b": ""
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "c:service_started:true",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "odd",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "b"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "odd_default": {
+      "Aliases": [
+       "odd-b-1",
+       "b"
+      ]
+     }
+    }
+   },
+   "StopTimeout": 3723
+  },
+  "odd-c-1": {
+   "HostConfig": {
+    "NetworkMode": "odd_default"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "odd",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "c"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "odd_default": {
+      "Aliases": [
+       "odd-c-1",
+       "c"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "networks": {
+  "odd_a": {
+   "Labels": {
+    "com.docker.compose.network": "a",
+    "com.docker.compose.project": "odd"
+   },
+   "Name": "odd_a"
+  },
+  "odd_b": {
+   "Labels": {
+    "com.docker.compose.network": "b",
+    "com.docker.compose.project": "odd"
+   },
+   "Name": "odd_b"
+  },
+  "odd_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "odd"
+   },
+   "Name": "odd_default"
+  }
+ },
+ "volumes": {
+  "v-1000": {
+   "Labels": {
+    "com.docker.compose.project": "odd",
+    "com.docker.compose.volume": "vol"
+   },
+   "Name": "v-1000"
+  }
+ }
+}

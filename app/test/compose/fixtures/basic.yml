@@ -1,0 +1,48 @@
+version: "3.8"
+services:
+  web:
+    image: alpine:3.20
+    container_name: my-web
+    command: sh -c "echo hi $$HOME \"x y\" 'a b' c\ d"
+    restart: unless-stopped
+    ports: ["80", "8080:80", "127.0.0.1:53:53/udp", "3000-3002:4000-4002", 9000, "[::1]:81:81", "127.0.0.1::82"]
+    expose: [80, "85/udp"]
+    environment:
+      A: 1
+      B: yes
+      C: 1.10
+      D: 0644
+      E:
+      F: ""
+      G: 1e3
+      I: 0x1F
+      J: true
+      K: 1.0
+      M: 0o17
+      N: 0.5
+      O: "0644"
+      P: a=b
+      Q: 12345678901
+      R: -3
+      S: 1_000
+      T: 'it''s'
+    volumes:
+      - data:/data
+      - ./conf:/conf:ro
+      - /abs/path:/abs:ro,z
+      - /anon
+      - data:/again:ro
+    depends_on: [db]
+  db:
+    image: alpine:3.20
+    environment:
+      - X=1
+      - Y=a=b c
+      - Z="quoted"
+      - EMPTY=
+      - LONE
+    volumes: [../up:/up, .:/here, "dbdata:/var/lib/db:nocopy"]
+    labels: [a=b, c, "d=e=f"]
+volumes:
+  data:
+  dbdata: {}
