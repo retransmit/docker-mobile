@@ -218,16 +218,18 @@ class TransferNotifier extends StateNotifier<Transfer?> {
         final old = replaced[f.name];
         final known = old == null || old.mode != null && old.uid != null && old.gid != null;
         var moved = 0;
-        String? stage;
+        Stage? stage;
         try {
           final at = stage = await makeStage(client, containerId, folder);
           await client.writeArchive(
             containerId,
-            joinPath(folder, at),
+            joinPath(folder, at.name),
             tar: tarOf(
               name: kPart,
               size: size,
               mode: 0x180, // root alone, until it is in its place
+              uid: at.uid,
+              gid: at.gid,
               changed: DateTime.now(),
               content: reader.content.map((piece) {
                 moved += piece.length;
@@ -250,7 +252,7 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             try {
               await removeStage(_client() ?? client, containerId, folder, stage);
             } catch (_) {
-              left = '\nA part of it may be left there, in the hidden folder $stage.';
+              left = '\nA part of it may be left there, in the hidden folder ${stage.name}.';
             }
           }
           if (_stop.isCompleted && left.isEmpty) throw _Stopped();

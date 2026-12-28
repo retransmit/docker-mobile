@@ -72,28 +72,29 @@ class FilesDaemon extends FakeTransport {
     }
     if (cmd[2].contains('mkdir')) {
       files['${cmd[4]}/${cmd[5]}'] = null;
-      return const [];
+      return _frame(utf8.encode('77 drwx------ 0 0\n'));
     }
+    if (cmd[2].contains('which_one)') && cmd[6] != '77 drwx------ 0 0') throw StateError('another folder');
     if (cmd[2].contains('rm -f part old\nrmdir')) {
       dropped++;
       files.removeWhere((path, _) => path.startsWith('${cmd[4]}/${cmd[5]}'));
       return const [];
     }
     if (cmd[2].contains('mv -f')) {
-      final stage = '${cmd[4]}/${cmd[5]}', name = '${cmd[4]}/${cmd[6]}';
-      placed.add(cmd[7]);
+      final stage = '${cmd[4]}/${cmd[5]}', name = '${cmd[4]}/${cmd[7]}';
+      placed.add(cmd[8]);
       if (placeCode != null) {
         code(placeCode!);
         return const [];
       }
-      if (cmd[7] == 'new' && files.containsKey(name)) {
+      if (cmd[8] == 'new' && files.containsKey(name)) {
         code(49);
         return const [];
       }
       files[name] = files.remove('$stage/part');
       files.remove(stage);
       if (owner.remove('$stage/part') != '0:0 600') throw StateError('anybody could read the part');
-      if (cmd[7] != 'into') owner[name] = '${cmd[8]} ${cmd[9]}';
+      if (cmd[8] != 'into') owner[name] = '${cmd[9]} ${cmd[10]}';
       return const [];
     }
     final path = cmd[4];

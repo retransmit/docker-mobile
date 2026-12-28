@@ -51,8 +51,8 @@ Stream<List<int>> _bytes(int size) async* {
 Future<void> upload(String name, String folder, String file, List<int> content, Placing how) async {
   final stage = await makeStage(client, name, folder);
   try {
-    await client.writeArchive(name, joinPath(folder, stage),
-        tar: tarOf(name: kPart, size: content.length, content: Stream.value(content), mode: 0x180, changed: DateTime.utc(2021)),
+    await client.writeArchive(name, joinPath(folder, stage.name),
+        tar: tarOf(name: kPart, size: content.length, content: Stream.value(content), mode: 0x180, uid: stage.uid, gid: stage.gid, changed: DateTime.utc(2021)),
         length: tarLength(kPart, content.length));
     await placeUpload(client, name, folder, stage, file, how: how);
   } catch (_) {
@@ -184,7 +184,7 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
           }
 
           try {
-            await client.writeArchive(name, '/t/$stage',
+            await client.writeArchive(name, '/t/${stage.name}',
                 tar: tarOf(name: kPart, size: content.length, content: body(), mode: 0x180, changed: DateTime.utc(2021)),
                 length: tarLength(kPart, content.length));
             await placeUpload(client, name, '/t', stage, file, how: how, owner: '5:6', mode: 0x1a0);
@@ -216,6 +216,7 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
           'conf by a pipe': 'rm -f /open/conf; mkfifo -m 666 /open/conf',
           'the folder by a link': 'mv $at /open/away; ln -s /root $at',
           'the folder by their own': 'mv $at /open/away; mkdir -m 777 $at; mv /open/theirs $at/part; chown -R 1234 $at',
+          'the folder by one of root that is open': 'mv $at /open/away; mkdir $at; chmod 777 $at; ln -s /root/guarded $at/old; mv /open/theirs $at/part',
         };
         for (final MapEntry(key: what, value: swap) in swaps.entries) {
           for (final before in ['cd "./\$2"', 't=../', 'exec 4<', 'cat < \$f']) {
@@ -226,7 +227,8 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
 ''');
             final script = placeScript.replaceFirst(before, '$swap\n$before');
             expect(script, isNot(placeScript));
-            await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x', 'conf', 'into', '0:0', '600'],
+            final id = (await docker(['exec', '-u', '0', name, 'sh', '-c', 'cd $at; set -- \$(ls -di .) \$(ls -ldn .); echo "\$1 \$3 \$5 \$6"']));
+            await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x', id, 'conf', 'into', '0:0', '600'],
                 user: '0', timeout: const Duration(seconds: 20));
             final why = '$what, before $before';
             expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
@@ -258,8 +260,26 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
         // Somebody made a folder of that name in the meantime.
         await expectLater(upload(name, '/t', 'sub', [1], Placing.replace), throwsA(isA<FileProblem>()));
         expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
-      });
+      }, timeout: const Timeout(Duration(minutes: 2)));
     }
+
+    test('a disk that knows no rights takes uploads too', () async {
+      const name = 'dma-e2e-fat';
+      final loop = await docker(['run', '--rm', '--privileged', '-v', '/dev:/dev', '-v', 'dma-e2e-image:/i', 'busybox:1.37', 'sh', '-c',
+          'dd if=/dev/zero of=/i/disk bs=1M count=8 2>/dev/null; mkfs.vfat /i/disk >/dev/null; l=\$(losetup -f); losetup \$l /i/disk; echo \$l']);
+      try {
+        await docker(['volume', 'create', '-d', 'local', '-o', 'type=vfat', '-o', 'device=$loop', '-o', 'o=uid=1234,umask=000', 'dma-e2e-stick']);
+        await docker(['run', '-d', '--name', name, '-v', 'dma-e2e-stick:/stick', 'busybox:1.37', 'sleep', '9999']);
+        await upload(name, '/stick', 'x.txt', utf8.encode('one'), Placing.isNew);
+        await upload(name, '/stick', 'x.txt', utf8.encode('two'), Placing.replace);
+        await upload(name, '/stick', 'x.txt', utf8.encode('three'), Placing.into);
+        expect((await readText(client, name, '/stick/x.txt') as ShownText).text, 'three');
+        expect((await readFolder(client, name, '/stick')).entries.map((e) => e.name), ['x.txt']);
+      } finally {
+        await docker(['stop', '-t', '1', name]).catchError((_) => '');
+        await docker(['run', '--rm', '--privileged', '-v', '/dev:/dev', 'busybox:1.37', 'losetup', '-d', loop]).catchError((_) => '');
+      }
+    });
 
     test('a file that is mounted by itself is written to, not replaced', () async {
       const name = 'dma-e2e-mounted';
