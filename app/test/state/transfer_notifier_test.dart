@@ -158,7 +158,7 @@ void main() {
     expect(d.files['/srv/new.bin'], big);
     expect(d.files['/srv/b.txt'], [5]);
     expect(d.owner['/srv/new.bin'], '0:0 644');
-    expect(d.files.keys.where((k) => k.contains('part')), isEmpty);
+    expect(d.files.keys.where((k) => k.contains('upload')), isEmpty);
     expect(n.state!.message, contains('belong to root'));
   });
 
@@ -184,18 +184,18 @@ void main() {
     d.placeCode = 50;
     await n.upload('c', '/srv', [onPhone('old.txt', [9])], replaced: {'old.txt': known});
     expect(n.state!.message, contains('What was there is as it was'));
-    expect(d.commands.last.first, 'rm');
+    expect(d.dropped, 1);
   });
 
   test('when even that failed nothing is removed, and it says where both are', () async {
     d.placeCode = 51;
     await n.upload('c', '/srv', [onPhone('old.txt', [9])], replaced: {'old.txt': known});
     expect(phase(), TransferPhase.failed);
-    expect(n.state!.message, allOf(contains('.old.txt.upload-part.old'), contains('/srv')));
-    expect(d.commands.where((c) => c.first == 'rm'), isEmpty);
-    expect(d.files['/srv/.old.txt.upload-part'], [9]);
-    await n.upload('c', '/srv', [onPhone('b.txt', [9])], replaced: {'b.txt': const FileEntry(name: 'b.txt', kind: FileKind.file)});
-    expect(d.owner['/srv/.b.txt.upload-part'], '0:0 600', reason: 'nobody else may read it on its way');
+    expect(n.state!.message, allOf(contains('/srv/.upload-'), contains('"old"')));
+    expect(d.dropped, 0);
+    final part = d.files.keys.singleWhere((k) => k.endsWith('/part'));
+    expect(d.files[part], [9]);
+    expect(d.owner[part], '0:0 600', reason: 'nobody else may read it on its way');
   });
 
   test('the file on the phone is closed in every case', () async {
@@ -220,7 +220,7 @@ void main() {
     await n.upload('c', '/srv', [onPhone('old.txt', big)], replaced: {'old.txt': const FileEntry(name: 'old.txt', kind: FileKind.file)});
     expect(phase(), TransferPhase.failed);
     expect(d.files['/srv/old.txt'], [1, 2, 3]);
-    expect(n.state!.message, contains('A part of it may be left there, called .old.txt.upload-part'));
+    expect(n.state!.message, contains('A part of it may be left there, in the hidden folder .upload-'));
   });
 
   test('Stop leaves the old file and takes the part away', () async {
@@ -231,8 +231,8 @@ void main() {
     await job;
     expect(phase(), TransferPhase.stopped);
     expect(d.files['/srv/old.txt'], [1, 2, 3]);
-    expect(d.files.keys.where((k) => k.contains('part')), isEmpty);
-    expect(d.commands.last, ['rm', '-f', '--', '/srv/.old.txt.upload-part.old', '/srv/.old.txt.upload-part']);
+    expect(d.files.keys.where((k) => k.contains('upload')), isEmpty);
+    expect(d.dropped, 1);
   });
 
   test('a mistake with the second file says that the first one arrived', () async {

@@ -47,6 +47,20 @@ Stream<List<int>> _bytes(int size) async* {
   }
 }
 
+/// An upload as the app does it.
+Future<void> upload(String name, String folder, String file, List<int> content, Placing how) async {
+  final stage = await makeStage(client, name, folder);
+  try {
+    await client.writeArchive(name, joinPath(folder, stage),
+        tar: tarOf(name: kPart, size: content.length, content: Stream.value(content), mode: 0x180, changed: DateTime.utc(2021)),
+        length: tarLength(kPart, content.length));
+    await placeUpload(client, name, folder, stage, file, how: how);
+  } catch (_) {
+    await removeStage(client, name, folder, stage);
+    rethrow;
+  }
+}
+
 void main() {
   setUp(() async {
     final factory = TransportFactory(sshConnectionFactory: (_) => throw UnimplementedError());
@@ -162,67 +176,77 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
       test('an upload takes the place of the old file only when it is whole, in $name', () async {
         const file = "-it's \"new\" ü.txt";
         Future<void> send(List<int> content, {bool cut = false, Placing how = Placing.replace}) async {
-          final part = partName(file);
+          final stage = await makeStage(client, name, '/t');
           Stream<List<int>> body() async* {
             yield content.sublist(0, content.length ~/ 2);
             if (cut) throw const FormatException('cut');
             yield content.sublist(content.length ~/ 2);
           }
 
-          await client.writeArchive(name, '/t',
-              tar: tarOf(name: part, size: content.length, content: body(), mode: 0x180, changed: DateTime.utc(2021)),
-              length: tarLength(part, content.length));
-          await placeUpload(client, name, '/t', file, how: how, owner: '5:6', mode: 0x1a0);
+          try {
+            await client.writeArchive(name, '/t/$stage',
+                tar: tarOf(name: kPart, size: content.length, content: body(), mode: 0x180, changed: DateTime.utc(2021)),
+                length: tarLength(kPart, content.length));
+            await placeUpload(client, name, '/t', stage, file, how: how, owner: '5:6', mode: 0x1a0);
+          } catch (_) {
+            await removeStage(client, name, '/t', stage);
+            rethrow;
+          }
         }
 
         await send(utf8.encode('first'), how: Placing.isNew);
         await expectLater(send(utf8.encode('other'), how: Placing.isNew), throwsA(isA<FileProblem>()));
-        await removePart(client, name, '/t', file);
         expect((await readText(client, name, '/t/$file') as ShownText).text, 'first');
         await inside(name, 'true');
         await send(utf8.encode('into'), how: Placing.into);
         await send(utf8.encode('second!'));
         await expectLater(send(utf8.encode('third, but cut off'), cut: true), throwsA(anything));
         expect((await readText(client, name, '/t/$file') as ShownText).text, 'second!');
-        await removePart(client, name, '/t', file);
         final folder = await readFolder(client, name, '/t');
-        expect(folder.entries.where((e) => e.name.contains('upload-part')), isEmpty);
+        expect(folder.entries.where((e) => e.name.contains('upload')), isEmpty);
         final e = folder.entries.singleWhere((e) => e.name == file);
         expect((e.uid, e.gid, e.mode), (5, 6, 0x1a0));
 
-        // Somebody in the container swaps a file for a link at the worst
-        // moment: right after it was looked at, or right after it was opened.
-        final moments = [
-          for (final swapped in ['.conf.upload-part', 'conf', '.conf.upload-part.old'])
-            for (final (where, before) in [
-              ('before the part is opened', 'exec 3<'), ('before the others are', 'exec 4<'), ('after all are', 'cat < \$f/4'), //
-            ])
-              for (final by in ['a link', 'a file']) (swapped, where, before, by),
-        ];
-        for (final (swapped, where, before, by) in moments) {
-          await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
-echo guarded > /root/guarded; chmod 600 /root/guarded
-rm -rf /open; mkdir -m 777 /open; echo guarded > /open/conf; echo mine > /open/.conf.upload-part; chmod 600 /open/conf /open/.conf.upload-part
+        // Somebody in the container swaps what they can reach at the worst
+        // moments, and as fast as it goes: from inside of the script.
+        const at = '/open/.upload-x';
+        final swaps = {
+          'conf by a link': 'ln -sf /root/guarded /open/conf',
+          'conf by a file': 'mv -f /open/theirs /open/conf',
+          'conf by a pipe': 'rm -f /open/conf; mkfifo -m 666 /open/conf',
+          'the folder by a link': 'mv $at /open/away; ln -s /root $at',
+          'the folder by their own': 'mv $at /open/away; mkdir -m 777 $at; mv /open/theirs $at/part; chown -R 1234 $at',
+        };
+        for (final MapEntry(key: what, value: swap) in swaps.entries) {
+          for (final before in ['cd "./\$2"', 't=../', 'exec 4<', 'cat < \$f']) {
+            await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+rm -rf /open /root/part /root/old; echo guarded > /root/guarded; chmod 600 /root/guarded
+mkdir -m 777 /open; echo guarded > /open/conf; mkdir -m 700 $at; echo mine > $at/part; chmod 600 /open/conf $at/part
 echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
 ''');
-          final swap = by == 'a link' ? 'ln -sf /root/guarded "/open/$swapped"' : 'mv -f /open/theirs "/open/$swapped"';
-          final script = placeScript.replaceFirst(before, '$swap\n$before');
-          expect(script, isNot(placeScript));
-          await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', './.conf.upload-part', './conf', 'into', '0:0', '600'], user: '0');
-          final why = '$swapped, $where, by $by';
-          expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
-          expect(await docker(['exec', '-u', '1234', name, 'sh', '-c', 'cat /open/conf /open/.conf* /open/theirs 2>/dev/null; true']), isNot(contains('guarded')), reason: why);
-          // Whoever can swap conf itself needs no upload for that.
-          if (swapped != 'conf') expect(await docker(['exec', '-u', '0', name, 'cat', '/open/conf']), isNot(contains('evil')), reason: why);
+            final script = placeScript.replaceFirst(before, '$swap\n$before');
+            expect(script, isNot(placeScript));
+            await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x', 'conf', 'into', '0:0', '600'],
+                user: '0', timeout: const Duration(seconds: 20));
+            final why = '$what, before $before';
+            expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
+            expect(
+                await docker(['exec', '-u', '1234', name, 'sh', '-c',
+                    'for f in /open/* /open/.upload-x/* /open/away/*; do [ -f "\$f" ] && cat "\$f"; done 2>/dev/null; true']),
+                isNot(contains('guarded')),
+                reason: why);
+            // Whoever can swap conf itself needs no upload for that.
+            if (!what.startsWith('conf')) {
+              expect(await docker(['exec', '-u', '0', name, 'cat', '/open/conf']), isNot(contains('evil')), reason: why);
+            }
+          }
         }
 
         // Without any special right of root it works all the same.
         final bare = '$name-bare';
         await docker(['run', '-d', '--name', bare, '--cap-drop', 'ALL', '-v', '/data', await docker(['inspect', '-f', '{{.Config.Image}}', name]), 'sleep', '9999']);
         for (final (text, how) in [('one', Placing.isNew), ('two', Placing.replace)]) {
-          await client.writeArchive(bare, '/data',
-              tar: tarOf(name: partName('x'), size: 3, content: Stream.value(utf8.encode(text)), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('x'), 3));
-          await placeUpload(client, bare, '/data', 'x', how: how);
+          await upload(bare, '/data', 'x', utf8.encode(text), how);
           expect(await docker(['exec', bare, 'sh', '-c', 'cat /data/x; stat -c " %u %a" /data/x']), '$text 0 644');
         }
 
@@ -232,9 +256,7 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
         expect(linked, real);
 
         // Somebody made a folder of that name in the meantime.
-        await client.writeArchive(name, '/t',
-            tar: tarOf(name: partName('sub'), size: 1, content: Stream.value([1]), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('sub'), 1));
-        await expectLater(placeUpload(client, name, '/t', 'sub', how: Placing.replace), throwsA(isA<FileProblem>()));
+        await expectLater(upload(name, '/t', 'sub', [1], Placing.replace), throwsA(isA<FileProblem>()));
         expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
       });
     }
@@ -244,12 +266,10 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
       await docker(['run', '--rm', '-v', 'dma-e2e-one-file:/v', 'busybox:1.37', 'sh', '-c', 'echo old > /v/conf']);
       final at = await docker(['volume', 'inspect', '-f', '{{.Mountpoint}}', 'dma-e2e-one-file']);
       await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
-      await client.writeArchive(name, '/etc',
-          tar: tarOf(name: partName('conf'), size: 3, content: Stream.value(utf8.encode('new')), changed: DateTime.utc(2021)), length: tarLength(partName('conf'), 3));
-      await placeUpload(client, name, '/etc', 'conf', how: Placing.replace);
+      await upload(name, '/etc', 'conf', utf8.encode('new'), Placing.replace);
       expect((await readText(client, name, '/etc/conf') as ShownText).text, 'new');
       expect(await docker(['run', '--rm', '-v', 'dma-e2e-one-file:/v', 'busybox:1.37', 'cat', '/v/conf']), 'new');
-      expect(await docker(['exec', name, 'ls', '-a', '/etc']), isNot(contains('upload-part')));
+      expect(await docker(['exec', name, 'ls', '-a', '/etc']), isNot(contains('.upload')));
     });
 
     test('a mounted file on a full disk keeps its old content', () async {
@@ -261,11 +281,9 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
       await Future<void>.delayed(const Duration(seconds: 1));
       final at = await docker(['volume', 'inspect', '-f', '{{.Mountpoint}}', 'dma-e2e-small']);
       await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
-      const size = 500 * 1024;
-      await client.writeArchive(name, '/etc',
-          tar: tarOf(name: partName('conf'), size: size, content: _bytes(size), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('conf'), size));
-      await expectLater(placeUpload(client, name, '/etc', 'conf', how: Placing.replace),
-          throwsA(isA<FileProblem>().having((e) => e.message, 'message', contains('What was there is as it was')).having((e) => e.keepPart, 'keepPart', isFalse)));
+      await expectLater(upload(name, '/etc', 'conf', List.filled(500 * 1024, 7), Placing.replace),
+          throwsA(isA<FileProblem>().having((e) => e.message, 'message', contains('What was there is as it was')).having((e) => e.keepStage, 'keepStage', isFalse)));
+      expect(await docker(['exec', name, 'ls', '-a', '/etc']), isNot(contains('.upload')));
       expect((await readText(client, name, '/etc/conf') as ShownText).text, 'precious\n');
     });
 

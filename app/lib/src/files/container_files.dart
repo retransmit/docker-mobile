@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -120,51 +121,55 @@ Future<FileText> readText(DockerApiClient client, String containerId, String pat
   }
 }
 
-/// What an upload is called until all of it is there.
-String partName(String name) {
-  final part = '.$name.upload-part';
-  return part.length > 200 ? '.${name.hashCode.toUnsigned(32)}.upload-part' : part;
-}
+/// The file in the folder of an upload.
+const kPart = 'part';
 
-/// Puts the part `$2` in the place of `$3`. Until then what was there is
-/// untouched. A file that is mounted by itself cannot be replaced, only
-/// written to; its old content is kept beside it until that is done.
-/// Others in the container must not read or bend what is on the way: it can
-/// be a file with passwords.
-/// The part comes as a file of root that nobody else may read; `$5` and
-/// `$6` are the owner and the mode it gets in its place.
-/// `$4` is "new" when there was no such file, and "into" to keep the file
-/// with its owner and mode.
-///
-/// For the writing, the files are opened first and then looked at: whoever
-/// swaps a name for a link afterwards changes nothing any more. `/proc` says
-/// what was really opened, and opening that again leads to the same file.
-@visibleForTesting
-const placeScript = r'''
+const _makeStage = r'''
+umask 077
+cd -- "$1" && mkdir "./$2"
+''';
+
+/// Goes into the folder of the upload and makes sure that it is the one that
+/// was made: a real one, of root, which nobody else can enter. What is in
+/// there cannot be swapped by a program of the container.
+const _enter = r'''
 umask 077
 cd -- "$1" || exit 47
-[ -d "$3" ] && exit 48
-[ -f "$2" ] && [ ! -L "$2" ] || exit 50
-if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
-here=$(pwd -P)
-here=${here%/}
-f=/proc/$$/fd
-is() { [ "$(readlink "$f/$1")" = "$here/${2#./}" ]; }
-exec 3< "$2"
-is 3 "$2" && [ -O $f/3 ] || exit 50
+top=$(pwd -P)
+top=${top%/}
+cd "./$2" || exit 50
+[ "$(pwd -P)" = "$top/$2" ] && [ -O . ] || exit 50
+''';
+
+/// Puts the part in the place of `$3`. Until then what was there is
+/// untouched. `$4` is "new" when there was no such file, and "into" to keep
+/// the file with its owner and mode; otherwise it gets `$5` and `$6`.
+///
+/// A file that is mounted by itself cannot be replaced, only written to; its
+/// old content is kept until that is done. That one is opened first and
+/// looked at then: whoever swaps its name afterwards changes nothing.
+@visibleForTesting
+const placeScript = '$_enter' r'''
+t=../$3
+[ -d "$t" ] && exit 48
+[ -f part ] && [ ! -L part ] || exit 50
+if [ "$4" = new ] && { [ -e "$t" ] || [ -L "$t" ]; }; then exit 49; fi
 if [ "$4" != into ]; then
-  chmod "$6" $f/3 && { [ "$5" = 0:0 ] || chown "$5" $f/3; } && mv -f -- "$2" "$3" 2>/dev/null && exit 0
+  chmod "$6" part && { [ "$5" = 0:0 ] || chown "$5" part; } && mv -f part "$t" 2>/dev/null && { rmdir "../$2"; exit 0; }
 fi
-[ -f "$3" ] && [ ! -L "$3" ] || exit 50
-rm -f -- "$2.old"
-set -C
-exec 4<> "$3" 5> "$2.old"
-set +C
-is 4 "$3" && is 5 "$2.old" || exit 50
-cat < $f/4 >&5 || { rm -f -- "$2.old"; exit 50; }
-if cat < $f/3 > $f/4; then rm -f -- "$2" "$2.old"; exit 0; fi
-if cat < $f/5 > $f/4; then rm -f -- "$2.old"; exit 50; fi
+[ -f "$t" ] && [ ! -L "$t" ] || exit 50
+f=/proc/$$/fd/4
+exec 4<> "$t"
+[ -f $f ] && [ "$(readlink $f)" = "$top/$3" ] || exit 50
+cat < $f > old || exit 50
+if cat < part > $f; then rm -f part old; rmdir "../$2"; exit 0; fi
+if cat < old > $f; then exit 50; fi
 exit 51
+''';
+
+const _dropScript = '$_enter' r'''
+rm -f part old
+rmdir "../$2"
 ''';
 
 enum Placing {
@@ -176,12 +181,26 @@ enum Placing {
   into,
 }
 
-Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name,
+Future<({List<int> out, String err, int code})> _script(DockerApiClient client, String containerId, String script, List<String> arguments,
+        {Duration timeout = const Duration(seconds: 30)}) =>
+    client.runCommand(containerId, ['sh', '-c', script, 'sh', ...arguments], user: '0', timeout: timeout);
+
+/// Makes a folder in [folder] that an upload goes to first, and gives its
+/// name. An upload must not damage what is there when it is cut off.
+Future<String> makeStage(DockerApiClient client, String containerId, String folder) async {
+  final random = Random.secure();
+  final name = '.upload-${[for (var i = 0; i < 8; i++) random.nextInt(16).toRadixString(16)].join()}';
+  final run = await _script(client, containerId, _makeStage, [folder, name]);
+  if (run.code != 0) throw FileProblem('Nothing can be put into this folder${run.err.isEmpty ? '.' : ': ${run.err}'}');
+  return name;
+}
+
+/// Puts what was uploaded to [stage] in its place as [name].
+Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String stage, String name,
     {required Placing how, String owner = '0:0', int mode = 0x1a4}) async {
-  final run = await client.runCommand(
-      containerId,
-      ['sh', '-c', placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }, owner, mode.toRadixString(8)],
-      user: '0', timeout: const Duration(minutes: 5));
+  final run = await _script(client, containerId, placeScript,
+      [folder, stage, name, switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }, owner, mode.toRadixString(8)],
+      timeout: const Duration(minutes: 5));
   final why = run.err.isEmpty ? '' : '\n${run.err}';
   switch (run.code) {
     case 0:
@@ -193,24 +212,25 @@ Future<void> placeUpload(DockerApiClient client, String containerId, String fold
     case 51:
       throw FileProblem(
           'The container could not write the file, and not put the old content back either. '
-          'The old content is in ${partName(name)}.old, the new one in ${partName(name)}, both in $folder.$why',
-          keepPart: true);
+          'Both are in ${joinPath(folder, stage)}: the old content as "old", the new one as "$kPart".$why',
+          keepStage: true);
     default:
       throw FileProblem('The container could not put the file in its place. What was there is as it was.$why');
   }
 }
 
 /// Takes away what an upload left that did not get to its end.
-Future<void> removePart(DockerApiClient client, String containerId, String folder, String name) => client.runCommand(
-    containerId, ['rm', '-f', '--', '${joinPath(folder, partName(name))}.old', joinPath(folder, partName(name))],
-    user: '0', timeout: const Duration(seconds: 10));
+Future<void> removeStage(DockerApiClient client, String containerId, String folder, String stage) async {
+  final run = await _script(client, containerId, _dropScript, [folder, stage], timeout: const Duration(seconds: 10));
+  if (run.code != 0) throw const FileProblem('The folder of the upload is still there.');
+}
 
 class FileProblem implements Exception {
   final String message;
 
-  /// The part is the only copy, or one of two.
-  final bool keepPart;
-  const FileProblem(this.message, {this.keepPart = false});
+  /// The folder of the upload has the only copy of something.
+  final bool keepStage;
+  const FileProblem(this.message, {this.keepStage = false});
   @override
   String toString() => message;
 }

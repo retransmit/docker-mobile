@@ -25,6 +25,9 @@ class FilesDaemon extends FakeTransport {
   /// What the script that puts an upload in place ends with instead.
   int? placeCode;
 
+  /// How often the folder of an upload was taken away.
+  int dropped = 0;
+
   /// How each upload was put in place.
   final placed = <String>[];
   bool running = true, shell = true;
@@ -67,12 +70,17 @@ class FilesDaemon extends FakeTransport {
       code(127);
       return _frame(utf8.encode('OCI runtime exec failed: exec: "sh": executable file not found in \$PATH'));
     }
-    if (cmd.first == 'rm') {
-      files.remove(cmd.last);
+    if (cmd[2].contains('mkdir')) {
+      files['${cmd[4]}/${cmd[5]}'] = null;
+      return const [];
+    }
+    if (cmd[2].contains('rm -f part old\nrmdir')) {
+      dropped++;
+      files.removeWhere((path, _) => path.startsWith('${cmd[4]}/${cmd[5]}'));
       return const [];
     }
     if (cmd[2].contains('mv -f')) {
-      final folder = cmd[4], part = '$folder/${cmd[5].substring(2)}', name = '$folder/${cmd[6].substring(2)}';
+      final stage = '${cmd[4]}/${cmd[5]}', name = '${cmd[4]}/${cmd[6]}';
       placed.add(cmd[7]);
       if (placeCode != null) {
         code(placeCode!);
@@ -82,8 +90,9 @@ class FilesDaemon extends FakeTransport {
         code(49);
         return const [];
       }
-      files[name] = files.remove(part);
-      if (owner.remove(part) != '0:0 600') throw StateError('anybody could read the part');
+      files[name] = files.remove('$stage/part');
+      files.remove(stage);
+      if (owner.remove('$stage/part') != '0:0 600') throw StateError('anybody could read the part');
       if (cmd[7] != 'into') owner[name] = '${cmd[8]} ${cmd[9]}';
       return const [];
     }

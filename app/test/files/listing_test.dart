@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:docker_mobile/src/api/models/container_detail.dart';
-import 'package:docker_mobile/src/files/container_files.dart';
 import 'package:docker_mobile/src/files/listing.dart';
 import 'package:docker_mobile/src/state/transfer_notifier.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,7 +90,5 @@ void main() {
       expect(whyNotName(bad), isNotNull, reason: bad);
     }
     expect(whyNotName('-n "ü".txt'), isNull);
-    expect(partName('a.txt'), '.a.txt.upload-part');
-    expect(partName('x' * 200).length, lessThan(60));
   });
 }

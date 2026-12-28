@@ -218,12 +218,14 @@ class TransferNotifier extends StateNotifier<Transfer?> {
         final old = replaced[f.name];
         final known = old == null || old.mode != null && old.uid != null && old.gid != null;
         var moved = 0;
+        String? stage;
         try {
+          final at = stage = await makeStage(client, containerId, folder);
           await client.writeArchive(
             containerId,
-            folder,
+            joinPath(folder, at),
             tar: tarOf(
-              name: partName(f.name),
+              name: kPart,
               size: size,
               mode: 0x180, // root alone, until it is in its place
               changed: DateTime.now(),
@@ -233,21 +235,23 @@ class TransferNotifier extends StateNotifier<Transfer?> {
                 return piece;
               }),
             ),
-            length: tarLength(partName(f.name), size),
+            length: tarLength(kPart, size),
             cancel: _stop.future,
           );
-          await placeUpload(client, containerId, folder, f.name,
+          await placeUpload(client, containerId, folder, at, f.name,
               how: old == null ? Placing.isNew : known ? Placing.replace : Placing.into,
               owner: '${old?.uid ?? 0}:${old?.gid ?? 0}',
               mode: old?.mode ?? 0x1a4);
         } catch (e) {
-          if (e is FileProblem && e.keepPart) throw FileProblem('${f.name}: $e', keepPart: true);
+          if (e is FileProblem && e.keepStage) throw FileProblem('${f.name}: $e', keepStage: true);
           // Another way to the server may be there by now.
           var left = '';
-          try {
-            await removePart(_client() ?? client, containerId, folder, f.name);
-          } catch (_) {
-            left = '\nA part of it may be left there, called ${partName(f.name)}.';
+          if (stage != null) {
+            try {
+              await removeStage(_client() ?? client, containerId, folder, stage);
+            } catch (_) {
+              left = '\nA part of it may be left there, in the hidden folder $stage.';
+            }
           }
           if (_stop.isCompleted && left.isEmpty) throw _Stopped();
           throw FileProblem('${f.name}: $e$left${n > 1 ? '\nThe ${n - 1} before it arrived.' : ''}');
