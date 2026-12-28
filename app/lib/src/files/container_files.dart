@@ -44,9 +44,46 @@ Future<(String path, TarEntry entry)> openFile(DockerApiClient client, String co
   for (var i = 0; i < 10; i++) {
     final entry = await readSingle(client.readArchive(containerId, at));
     if (entry.kind != TarKind.link) return (at, entry);
-    at = tidyPath(entry.target, from: parentOf(at));
+    at = await _target(client, containerId, at, entry.target);
   }
   throw const TarException('The links lead in a circle.');
+}
+
+/// Where the link at [at] leads. A relative one counts from the folder it is
+/// really in, and the way there can go through links itself.
+Future<String> _target(DockerApiClient client, String containerId, String at, String target) async =>
+    target.startsWith('/') ? tidyPath(target) : tidyPath(target, from: await _realFolder(client, containerId, parentOf(at)));
+
+Future<String> _realFolder(DockerApiClient client, String containerId, String path) async {
+  var links = 0;
+  var done = '/';
+  var left = path.split('/').where((p) => p.isNotEmpty).toList();
+  while (left.isNotEmpty) {
+    if (left.first == '..') {
+      done = parentOf(done);
+      left = left.sublist(1);
+      continue;
+    }
+    final next = joinPath(done, left.first);
+    final entry = await readSingle(client.readArchive(containerId, next));
+    left = left.sublist(1);
+    if (entry.kind != TarKind.link) {
+      done = next;
+      continue;
+    }
+    if (++links > 20) throw const TarException('The links lead in a circle.');
+    if (entry.target.startsWith('/')) done = '/';
+    left = [...entry.target.split('/').where((p) => p.isNotEmpty && p != '.'), ...left];
+  }
+  return done;
+}
+
+/// What [path] leads to in the end, to ask Docker for all of a folder: of a
+/// link it would only give the link.
+Future<String> followLinks(DockerApiClient client, String containerId, String path) async {
+  final (at, entry) = await openFile(client, containerId, path);
+  entry.drop();
+  return at;
 }
 
 sealed class FileText {}
@@ -67,7 +104,7 @@ Future<FileText> readText(DockerApiClient client, String containerId, String pat
   if (entry.kind == TarKind.folder) return NotShown('This is a folder.');
   if (entry.kind != TarKind.file) return NotShown('This is not a file with something to read in it.');
   if (entry.size > kMostToView) {
-    await entry.content.listen(null).cancel();
+    entry.drop();
     return NotShown('It is too big to be shown here. Download it instead.');
   }
   final bytes = BytesBuilder();
@@ -87,22 +124,52 @@ String partName(String name) {
   return part.length > 200 ? '.${name.hashCode.toUnsigned(32)}.upload-part' : part;
 }
 
-/// Puts the uploaded part in the place of [name]. Until then what was there
-/// is untouched. A file that is mounted by itself cannot be replaced, only
-/// written to.
+/// Puts the part `$2` in the place of `$3`. Until then what was there is
+/// untouched. A file that is mounted by itself cannot be replaced, only
+/// written to; its old content is kept beside it until that is done.
+/// `$4` is "new" when there was no such file, and "into" to keep the file
+/// with its owner and mode.
 const _placeScript = r'''
 cd -- "$1" || exit 47
-[ -d "$3" ] && { rm -f -- "$2"; exit 48; }
-mv -f -- "$2" "$3" 2>/dev/null && exit 0
-cat < "$2" > "$3" && rm -f -- "$2"
+[ -d "$3" ] && exit 48
+if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
+if [ "$4" != into ]; then mv -f -- "$2" "$3" 2>/dev/null && exit 0; fi
+[ -f "$3" ] || exit 50
+cat < "$3" > "$2.old" || { rm -f -- "$2.old"; exit 50; }
+if cat < "$2" > "$3"; then rm -f -- "$2" "$2.old"; exit 0; fi
+if cat < "$2.old" > "$3"; then rm -f -- "$2.old"; exit 50; fi
+exit 51
 ''';
 
-Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name) async {
-  final run = await client.runCommand(containerId, ['sh', '-c', _placeScript, 'sh', folder, './${partName(name)}', './$name'],
+enum Placing {
+  /// There was no file of this name, and there must not be one now.
+  isNew,
+  replace,
+
+  /// Writes into the file that is there: for one whose owner is not known.
+  into,
+}
+
+Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name, {required Placing how}) async {
+  final run = await client.runCommand(
+      containerId,
+      ['sh', '-c', _placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }],
       user: '0', timeout: const Duration(minutes: 5));
-  if (run.code == 48) throw const FileProblem('There is a folder of this name.');
-  if (run.code != 0) {
-    throw FileProblem('The container did not put the file in its place${run.err.isEmpty ? '.' : ': ${run.err}'}');
+  final why = run.err.isEmpty ? '' : '\n${run.err}';
+  switch (run.code) {
+    case 0:
+      return;
+    case 48:
+      throw const FileProblem('There is a folder of this name.');
+    case 49:
+      throw const FileProblem('A file of this name has come up in the container in the meantime. It was left alone.');
+    case 51:
+      throw FileProblem(
+          'The container could not write the file, and not put the old content back either. '
+          'The old content is in ${partName(name)}.old, the new one in ${partName(name)}, both in $folder.$why',
+          keepPart: true);
+    default:
+      throw FileProblem('The container could not put the file in its place. What was there is as it was.$why');
   }
 }
 
@@ -113,7 +180,10 @@ Future<void> removePart(DockerApiClient client, String containerId, String folde
 
 class FileProblem implements Exception {
   final String message;
-  const FileProblem(this.message);
+
+  /// The part is the only copy, or one of two.
+  final bool keepPart;
+  const FileProblem(this.message, {this.keepPart = false});
   @override
   String toString() => message;
 }

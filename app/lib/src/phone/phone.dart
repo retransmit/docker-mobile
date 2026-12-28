@@ -28,6 +28,15 @@ abstract class PhoneWriter {
   Future<void> discard();
 }
 
+/// A file on the phone that is being read. It has to be closed, also when
+/// nothing was read of it.
+class PhoneReader {
+  final int size;
+  final Stream<List<int>> content;
+  final Future<void> Function() close;
+  const PhoneReader({required this.size, required this.content, required this.close});
+}
+
 /// What the app needs from the phone itself.
 class Phone {
   static const _channel = MethodChannel('docker_mobile/phone');
@@ -67,25 +76,23 @@ class Phone {
 
   Future<PhoneWriter> write(String uri) async => _Writer(await _call<int>('startWriting', uri) as int);
 
-  Future<void> delete(String uri) => _call<void>('delete', uri);
+  /// Takes a file away that was made for a download that did not begin. One
+  /// with something in it was there before, and stays.
+  Future<void> deleteIfEmpty(String uri) => _call<void>('deleteIfEmpty', uri);
 
   /// The size of a file and what is in it, read as it is asked for.
-  Future<(int size, Stream<List<int>> content)> read(String uri) async {
+  Future<PhoneReader> read(String uri) async {
     final start = await _call<Map<Object?, Object?>>('startReading', uri);
     final id = start!['id']! as int;
     Stream<List<int>> content() async* {
-      try {
-        while (true) {
-          final piece = await _call<Uint8List>('read', id);
-          if (piece == null || piece.isEmpty) return;
-          yield piece;
-        }
-      } finally {
-        unawaited(_call<void>('endReading', id).catchError((Object _) {}));
+      while (true) {
+        final piece = await _call<Uint8List>('read', id);
+        if (piece == null || piece.isEmpty) return;
+        yield piece;
       }
     }
 
-    return (start['size']! as int, content());
+    return PhoneReader(size: start['size']! as int, content: content(), close: () => _call<void>('endReading', id));
   }
 }
 

@@ -75,7 +75,7 @@ class _ContainerLimitsScreenState extends ConsumerState<ContainerLimitsScreen> {
     } on FormatException catch (e) {
       return setState(() => _problem = e.message);
     }
-    final why = whyNotLimits(to, server);
+    final why = whyNotLimits(from, to, server);
     if (why != null) return setState(() => _problem = why);
     final body = updateFor(from: from, to: to, server: server);
     setState(() => _problem = body.isEmpty ? 'Nothing was changed.' : null);
@@ -98,9 +98,12 @@ class _ContainerLimitsScreenState extends ConsumerState<ContainerLimitsScreen> {
     }
     final client = ref.read(dockerClientProvider);
     if (client == null) return;
-    await runContainerAction(context, widget.containerId, () => client.updateContainer(widget.containerId, body),
+    var told = const <String>[];
+    await runContainerAction(context, widget.containerId, () async => told = await client.updateContainer(widget.containerId, body),
         name: widget.containerName, doing: 'Changing...', done: 'changed');
-    if (mounted) ref.invalidate(memoryNowProvider(widget.containerId));
+    if (!mounted) return;
+    ref.invalidate(memoryNowProvider(widget.containerId));
+    if (told.isNotEmpty) setState(() => _problem = 'Docker says: ${told.join('\n')}');
   }
 
   @override
@@ -160,10 +163,11 @@ class _ContainerLimitsScreenState extends ConsumerState<ContainerLimitsScreen> {
                   [
                     if (memoryNow != null) 'Uses ${formatImageSize(memoryNow)} now.',
                     'The server has ${formatImageSize(server.memory)}.',
+                    if (c.limits.memory != null) 'Blank means all of it.',
                   ].join(' '),
                   all: c.limits.memory == null ? null : '${server.memory ~/ _mb}',
                 ),
-                field(_cpus, 'CPUs', Icons.speed, 'The server has ${server.cpus}. 0.5 is half of one.',
+                field(_cpus, 'CPUs', Icons.speed, 'The server has ${server.cpus}. 0.5 is half of one.${c.limits.nanoCpus == null ? '' : ' Blank means all of them.'}',
                     all: c.limits.nanoCpus == null ? null : '${server.cpus}'),
                 field(_pids, 'Processes', Icons.account_tree_outlined, 'How many can run in it at once.'),
                 DropdownButtonFormField<String>(

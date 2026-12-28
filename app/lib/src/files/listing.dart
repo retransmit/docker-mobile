@@ -14,7 +14,9 @@ class FileEntry {
   /// Null when the container cannot tell.
   final int? size;
   final DateTime? changed;
-  final int mode, uid, gid;
+
+  /// Null when the container cannot tell.
+  final int? mode, uid, gid;
 
   /// Where a link leads, as it is written in it.
   final String? target;
@@ -26,9 +28,9 @@ class FileEntry {
     required this.kind,
     this.size,
     this.changed,
-    this.mode = 0,
-    this.uid = 0,
-    this.gid = 0,
+    this.mode,
+    this.uid,
+    this.gid,
     this.target,
     this.unreadableName = false,
   });
@@ -149,9 +151,9 @@ Folder? parseListing(List<int> out) {
       kind: link?.$2 ?? _kind(f[0]),
       size: f.length > 1 && link == null ? f[1] : null,
       changed: f.length > 2 && f[2] != null ? DateTime.fromMillisecondsSinceEpoch(f[2]! * 1000) : null,
-      mode: (f[0] ?? 0) & 0xfff,
-      uid: f.length > 3 ? f[3] ?? 0 : 0,
-      gid: f.length > 4 ? f[4] ?? 0 : 0,
+      mode: f.length > 4 && f[0] != null ? f[0]! & 0xfff : null,
+      uid: f.length > 4 ? f[3] : null,
+      gid: f.length > 4 ? f[4] : null,
       target: link?.$1,
     ));
   }
@@ -198,4 +200,13 @@ MountInfo? mountOf(String path, List<MountInfo> mounts) {
     if ((at == '/' || path == at || path.startsWith('$at/')) && at.length > (best == null ? 0 : tidyPath(best.destination).length)) best = m;
   }
   return best;
+}
+
+/// Docker's archives come from the disk of the container and do not see what
+/// is only there while it runs. Why [path] cannot be read or written that
+/// way, or null.
+String? whyNotArchive(String path, List<MountInfo> mounts) {
+  final live = mountOf(path, mounts)?.type == 'tmpfs' ||
+      const ['/proc', '/sys', '/dev'].any((at) => path == at || path.startsWith('$at/')) && mountOf(path, mounts) == null;
+  return live ? 'This is only in the memory of the running container. Docker cannot copy files there or from there.' : null;
 }

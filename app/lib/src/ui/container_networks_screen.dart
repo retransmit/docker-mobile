@@ -103,9 +103,9 @@ class ContainerNetworksScreen extends ConsumerWidget {
                 if (agent)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text('This looks like the agent the app is connected through. Disconnect it on the server.', style: small),
-                  ),
-                const SizedBox(height: 8),
+                    child: Text('This looks like the agent the app is connected through. Change its networks on the server, or the app could lose its way there.', style: small),
+                  )
+                else
                 WriteGate(
                   child: FilledButton.tonalIcon(
                     icon: const Icon(Icons.add_link),

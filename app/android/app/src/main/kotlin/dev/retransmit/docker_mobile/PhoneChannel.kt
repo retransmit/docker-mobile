@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.WindowManager
@@ -36,6 +37,10 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
 
     init {
         channel.setMethodCallHandler(this)
+        // Left by an app that was ended in the middle.
+        files.execute {
+            activity.cacheDir.listFiles { f -> f.name.startsWith(COPY) }?.forEach { it.delete() }
+        }
     }
 
     fun close() {
@@ -87,7 +92,11 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
                 }
                 null
             }
-            "delete" -> work(result) { delete(Uri.parse(call.arguments as String)); null }
+            "deleteIfEmpty" -> work(result) {
+                val uri = Uri.parse(call.arguments as String)
+                if (sizeOf(uri) == 0L) delete(uri)
+                null
+            }
             "startReading" -> work(result) { startReading(Uri.parse(call.arguments as String)) }
             "read" -> work(result) { read(reading.getValue(call.arguments as Int).stream) }
             "endReading" -> work(result) { reading.remove(call.arguments as Int)?.let { closeQuietly(it) }; null }
@@ -151,10 +160,30 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     // Writing.
 
     private fun startWriting(uri: Uri): Int {
-        val stream = activity.contentResolver.openOutputStream(uri, "w") ?: throw IllegalStateException()
+        val stream = openEmptied(uri)
         writing[++lastId] = Writing(stream, uri)
         return lastId
     }
+
+    /** For writing, with nothing left of what was in it: "w" alone keeps the end of a longer file. */
+    private fun openEmptied(uri: Uri): OutputStream {
+        try {
+            activity.contentResolver.openOutputStream(uri, "wt")?.let { return it }
+        } catch (_: Exception) {
+            // Not every place knows that way.
+        }
+        val file = activity.contentResolver.openFileDescriptor(uri, "rw") ?: throw IllegalStateException()
+        val stream = ParcelFileDescriptor.AutoCloseOutputStream(file)
+        try {
+            stream.channel.truncate(0)
+        } catch (e: Exception) {
+            stream.close()
+            throw e
+        }
+        return stream
+    }
+
+    private fun sizeOf(uri: Uri): Long = activity.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1
 
     private fun discard(w: Writing) {
         try {
@@ -180,14 +209,14 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
 
     /** An archive says the size of a file first, and not every place knows it: then the file is copied here before. */
     private fun startReading(uri: Uri): Map<String, Any> {
-        val size = activity.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1
+        val size = sizeOf(uri)
         val stream = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException()
         val id = ++lastId
         if (size >= 0) {
             reading[id] = Reading(stream, null)
             return mapOf("id" to id, "size" to size)
         }
-        val copy = File.createTempFile("upload", null, activity.cacheDir)
+        val copy = File.createTempFile(COPY, null, activity.cacheDir)
         try {
             stream.use { from -> copy.outputStream().use { from.copyTo(it) } }
         } catch (e: Exception) {
@@ -228,6 +257,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     private companion object {
+        const val COPY = "upload"
         const val SAVE = 4101
         const val OPEN = 4102
     }

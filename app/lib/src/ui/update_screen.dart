@@ -9,9 +9,15 @@ import '../state/update_check.dart';
 import '../state/update_notifier.dart';
 import 'widgets/resource_widgets.dart';
 
-/// Keeps the screen on, or stops doing so.
-final keepAwakeProvider = Provider<void Function(bool on)>(
-    (ref) => (on) => unawaited(WakelockPlus.toggle(enable: on).catchError((Object _) {})));
+/// Keeps the screen on, or stops doing so. Several can want it at once: it
+/// goes off again when the last one is done.
+final keepAwakeProvider = Provider<void Function(bool on)>((ref) {
+  var wanted = 0;
+  return (on) {
+    wanted = on ? wanted + 1 : wanted > 0 ? wanted - 1 : 0;
+    unawaited(WakelockPlus.toggle(enable: wanted > 0).catchError((Object _) {}));
+  };
+});
 
 /// Looks for a newer image of one container and puts it in place. The update
 /// itself belongs to the connection and goes on without this page.

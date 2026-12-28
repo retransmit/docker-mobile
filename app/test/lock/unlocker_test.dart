@@ -35,6 +35,21 @@ void main() {
     expect(await unlocker((_) async => throw StateError('x')).ask('x'), UnlockResult.failed);
   });
 
+  test('after giving up there can be another prompt, and the old answer changes nothing', () async {
+    final answers = <Completer<bool>>[];
+    var closed = 0;
+    final u = LocalAuthUnlocker(ask: (_) => (answers..add(Completer())).last.future, close: () async => closed++);
+    unawaited(u.ask('a'));
+    u.giveUp();
+    final second = u.ask('b');
+    expect((answers.length, closed), (2, 1));
+    answers.first.complete(true);
+    await pumpEventQueue();
+    expect(u.ask('c'), same(second));
+    answers.last.complete(false);
+    expect(await second, UnlockResult.cancelled);
+  });
+
   test('two asks at once make one prompt', () async {
     final answer = Completer<bool>();
     var prompts = 0;

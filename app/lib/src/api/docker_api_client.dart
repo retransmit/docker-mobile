@@ -325,9 +325,13 @@ class DockerApiClient {
       ok: const {200});
 
   /// Changes limits and restart policy of a container as it is. What [body]
-  /// does not name stays.
-  Future<void> updateContainer(String id, Map<String, dynamic> body) async =>
-      _ensure(await _post('/containers/$id/update', body: body), ok: const {200});
+  /// does not name stays. Returns what Docker could not do of it.
+  Future<List<String>> updateContainer(String id, Map<String, dynamic> body) async {
+    final resp = await _post('/containers/$id/update', body: body);
+    _ensure(resp, ok: const {200});
+    final answer = resp.body.isEmpty ? null : jsonDecode(resp.body);
+    return answer is Map ? (answer['Warnings'] as List?)?.cast<String>() ?? const [] : const [];
+  }
 
   /// [policy] as in HostConfig: whether Docker starts the container by itself.
   Future<void> setRestartPolicy(String id, Map<String, dynamic> policy) async =>

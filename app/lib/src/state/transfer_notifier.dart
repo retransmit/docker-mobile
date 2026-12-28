@@ -48,7 +48,9 @@ String safeName(String name) {
 class TransferNotifier extends StateNotifier<Transfer?> {
   final DockerApiClient? Function() _client;
   final Phone _phone;
-  final void Function() _opensDialog;
+
+  /// A dialog of the phone opens; false when it did not after all.
+  final void Function(bool opens) _opensDialog;
   final void Function(bool on) _keepAwake;
   TransferNotifier({required this._client, required this._phone, required this._opensDialog, required this._keepAwake}) : super(null);
 
@@ -105,65 +107,90 @@ class TransferNotifier extends StateNotifier<Transfer?> {
   Future<void> download(String containerId, String path, {bool folder = false}) async {
     if (busy) return;
     final name = safeName(folder ? '${path == '/' ? 'container' : nameOf(path)}.tar' : nameOf(path));
-    _opensDialog();
+    _opensDialog(true);
     final String? uri;
     try {
       uri = await _phone.saveAs(name);
     } on PhoneException catch (e) {
+      _opensDialog(false);
       return _show(Transfer(title: name, phase: TransferPhase.failed, message: e.message));
     }
     if (uri == null) return;
     final to = uri;
+    Future<void> takeAway() => _phone.deleteIfEmpty(to).catchError((Object _) {});
     // While the dialog was open the connection can have ended.
     if (!mounted || _client() == null) {
-      await _phone.delete(to).catchError((Object _) {});
+      await takeAway();
       return _show(Transfer(title: name, phase: TransferPhase.failed, message: 'The connection ended.'));
     }
     await _run('Downloading $name', 'Downloaded $name', (client) async {
+      // Nothing on the phone is touched before Docker has begun to answer.
+      final (StreamIterator<List<int>> pieces, int? total) source;
       final PhoneWriter writer;
       try {
-        writer = await _phone.write(to);
+        source = await _begin(client, containerId, path, folder: folder);
+        try {
+          writer = await _phone.write(to);
+        } catch (_) {
+          source.$1.cancel().ignore();
+          rethrow;
+        }
       } catch (_) {
-        await _phone.delete(to).catchError((Object _) {});
+        await takeAway();
         rethrow;
       }
-      StreamIterator<List<int>>? pieces;
+      final (pieces, total) = source;
+      // One listener for the whole job: one with every piece would add up.
+      unawaited(_stop.future.then((_) => pieces.cancel().ignore()));
       try {
-        int? total;
-        if (folder) {
-          pieces = StreamIterator(wholeArchive(client.readArchive(containerId, path)));
-        } else {
-          final (_, entry) = await _orStopped(openFile(client, containerId, path));
-          if (entry.kind != TarKind.file) throw const TarException('This is not a file.');
-          total = entry.size;
-          pieces = StreamIterator(entry.content);
-        }
         var moved = 0;
-        while (await _orStopped(pieces.moveNext())) {
+        while (await pieces.moveNext()) {
+          if (_stop.isCompleted) break;
           await writer.write(pieces.current);
           moved += pieces.current.length;
           _moved('Downloading $name', moved, total);
         }
+        if (_stop.isCompleted) throw _Stopped();
         await writer.finish();
         return null;
       } catch (_) {
         await writer.discard().catchError((Object _) {});
         rethrow;
       } finally {
-        unawaited(pieces?.cancel());
+        pieces.cancel().ignore();
       }
     });
   }
 
-  Future<T> _orStopped<T>(Future<T> step) =>
-      Future.any([step, _stop.future.then<T>((_) => throw _Stopped())]);
+  /// Asks Docker for a file, or for all of a folder.
+  Future<(StreamIterator<List<int>>, int?)> _begin(DockerApiClient client, String containerId, String path, {required bool folder}) async {
+    if (folder) {
+      final at = await _orStopped(followLinks(client, containerId, path));
+      return (StreamIterator(wholeArchive(client.readArchive(containerId, at))), null);
+    }
+    final opening = openFile(client, containerId, path);
+    final TarEntry entry;
+    try {
+      (_, entry) = await _orStopped(opening);
+    } on _Stopped {
+      // It may still come, and nobody would read it.
+      opening.then((late) => late.$2.drop()).ignore();
+      rethrow;
+    }
+    if (entry.kind != TarKind.file) throw const FileProblem('This is not a file.');
+    return (StreamIterator(entry.content), entry.size);
+  }
+
+  /// For a few steps of a job, not for each piece of a file.
+  Future<T> _orStopped<T>(Future<T> step) => Future.any([step, _stop.future.then<T>((_) => throw _Stopped())]);
 
   Future<List<PhoneFile>> choose() async {
     if (busy) return const [];
-    _opensDialog();
+    _opensDialog(true);
     try {
       return await _phone.openFiles();
     } on PhoneException catch (e) {
+      _opensDialog(false);
       _show(Transfer(title: 'Upload', phase: TransferPhase.failed, message: e.message));
       return const [];
     }
@@ -181,8 +208,15 @@ class TransferNotifier extends StateNotifier<Transfer?> {
         if (_stop.isCompleted) throw _Stopped();
         _shown = DateTime(0);
         _moved(title, 0, null);
-        final (size, content) = await _phone.read(f.uri);
+        final PhoneReader reader;
+        try {
+          reader = await _phone.read(f.uri);
+        } catch (e) {
+          throw FileProblem('${f.name}: $e');
+        }
+        final size = reader.size;
         final old = replaced[f.name];
+        final known = old == null || old.mode != null && old.uid != null && old.gid != null;
         var moved = 0;
         try {
           await client.writeArchive(
@@ -195,7 +229,7 @@ class TransferNotifier extends StateNotifier<Transfer?> {
               uid: old?.uid ?? 0,
               gid: old?.gid ?? 0,
               changed: DateTime.now(),
-              content: content.map((piece) {
+              content: reader.content.map((piece) {
                 moved += piece.length;
                 _moved(title, moved, size);
                 return piece;
@@ -204,8 +238,10 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             length: tarLength(partName(f.name), size),
             cancel: _stop.future,
           );
-          await placeUpload(client, containerId, folder, f.name);
+          await placeUpload(client, containerId, folder, f.name,
+              how: old == null ? Placing.isNew : known ? Placing.replace : Placing.into);
         } catch (e) {
+          if (e is FileProblem && e.keepPart) throw FileProblem('${f.name}: $e', keepPart: true);
           // Another way to the server may be there by now.
           var left = '';
           try {
@@ -215,6 +251,8 @@ class TransferNotifier extends StateNotifier<Transfer?> {
           }
           if (_stop.isCompleted && left.isEmpty) throw _Stopped();
           throw FileProblem('${f.name}: $e$left${n > 1 ? '\nThe ${n - 1} before it arrived.' : ''}');
+        } finally {
+          unawaited(reader.close().catchError((Object _) {}));
         }
       }
       return files.every((f) => replaced.containsKey(f.name)) ? null : 'New files belong to root in the container and can be read by everyone there.';
@@ -227,7 +265,7 @@ final transferProvider = StateNotifierProvider<TransferNotifier, Transfer?>((ref
   return TransferNotifier(
     client: () => currentClient(ref),
     phone: ref.watch(phoneProvider),
-    opensDialog: () => ref.read(appLockProvider.notifier).opensDialog(),
+    opensDialog: (opens) => ref.read(appLockProvider.notifier).opensDialog(opens),
     keepAwake: ref.watch(keepAwakeProvider),
   );
 });

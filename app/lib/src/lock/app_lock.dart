@@ -82,6 +82,7 @@ class AppLock extends StateNotifier<AppLockState> {
 
   @override
   void dispose() {
+    _silence?.cancel();
     _lifecycle.cancel();
     super.dispose();
   }
@@ -104,6 +105,7 @@ class AppLock extends StateNotifier<AppLockState> {
   void _onLifecycle(AppLifecycleState now) {
     final before = _last;
     _last = now;
+    if (now != AppLifecycleState.resumed) _silence?.cancel();
     switch (now) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         // It is hidden on the way back, too.
@@ -115,7 +117,7 @@ class AppLock extends StateNotifier<AppLockState> {
         _lockIfAwayTooLong();
       case AppLifecycleState.resumed:
         _lockIfAwayTooLong();
-        if (state.asking) return;
+        if (state.asking) return _listenForSilence();
         final ownPause = _promptedPause;
         if (_left != null && !ownPause) _askedItself = false;
         _back();
@@ -132,7 +134,7 @@ class AppLock extends StateNotifier<AppLockState> {
 
   void _lockIfAwayTooLong() {
     final left = _left;
-    if (left == null || !state.settings.on || state.locked || state.asking) return;
+    if (left == null || !state.settings.on || state.locked) return;
     final byClock = _now().difference(left.$1), steady = _steady.elapsed - left.$2;
     final own = _ownDialog || _promptedPause;
     final allowed = Duration(
@@ -146,7 +148,7 @@ class AppLock extends StateNotifier<AppLockState> {
 
   /// A dialog of the phone that this app opens now, such as the one to save a
   /// file, does not count as leaving for a minute.
-  void opensDialog() => _ownDialog = true;
+  void opensDialog([bool opens = true]) => _ownDialog = opens;
 
   void _askItself() {
     if (!state.known || !state.locked || state.asking || _askedItself || !_inFront()) return;
@@ -168,9 +170,34 @@ class AppLock extends StateNotifier<AppLockState> {
     }
   }
 
+  /// Android can drop a prompt without a word when it comes just as the app is
+  /// left. While one is shown the app is not in front of the user; if it is,
+  /// and stays so, there is none.
+  Timer? _silence;
+  Completer<UnlockResult>? _given;
+  static const _silent = Duration(seconds: 10);
+
+  void _listenForSilence() {
+    _silence?.cancel();
+    final given = _given;
+    if (given == null || _last != AppLifecycleState.resumed) return;
+    _silence = Timer(_silent, () {
+      if (given.isCompleted) return;
+      _unlocker.giveUp();
+      given.complete(UnlockResult.cancelled);
+    });
+  }
+
   Future<UnlockResult> _ask(String reason) async {
     state = state._to(asking: true);
-    final result = await _unlocker.ask(reason);
+    final given = _given = Completer<UnlockResult>();
+    _listenForSilence();
+    unawaited(_unlocker.ask(reason).then((r) {
+      if (!given.isCompleted) given.complete(r);
+    }));
+    final result = await given.future;
+    _silence?.cancel();
+    _given = null;
     if (mounted) {
       state = state._to(asking: false);
       if (result != UnlockResult.unlocked && !state.locked) _lockIfAwayTooLong();
@@ -197,9 +224,12 @@ class AppLock extends StateNotifier<AppLockState> {
     if (!mounted) return;
     if (result != UnlockResult.unlocked) {
       state = state._to(message: _why(result));
+      _askItself(); // it can have locked meanwhile
       return;
     }
     _back();
+    // That was the unlock, too, if it has locked in the meantime.
+    state = state._to(locked: false);
     await _save(state.settings.copyWith(on: on));
   }
 

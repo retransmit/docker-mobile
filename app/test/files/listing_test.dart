@@ -36,6 +36,7 @@ void main() {
     expect(parseListing(out('DM1 1 0\na\u0000LINKS\n')), isNull);
     final plain = parseListing(out('DM1 1 0\na\u00004000\nLINKS\n'))!.entries.single;
     expect((plain.kind, plain.size, plain.changed), (FileKind.folder, null, null));
+    expect((plain.mode, plain.uid, plain.gid), (null, null, null));
   });
 
   for (final bad in ['', 'hello\n', 'DM1 x 0\n', 'DM1 9999 0\n', 'DM1 2 0\na\u0000', 'DM1 1 0\na\u000081a4 1 1 1 1\n']) {
@@ -57,6 +58,22 @@ void main() {
     expect(mountOf('/database', mounts), isNull);
     expect(mountOf('/', mounts), isNull);
     expect(mountOf('/anything', [m('/')])!.destination, '/');
+  });
+
+  test('what is only in memory cannot be copied', () {
+    const mounts = [
+      MountInfo(type: 'tmpfs', source: '', destination: '/run', mode: '', rw: true),
+      MountInfo(type: 'bind', source: '/x', destination: '/dev/x', mode: '', rw: true),
+      MountInfo(type: 'volume', source: '/x', destination: '/run/v', mode: '', rw: true),
+    ];
+    for (final live in ['/run', '/run/a', '/proc/1', '/sys', '/dev/shm']) {
+      expect(whyNotArchive(live, mounts), isNotNull, reason: live);
+    }
+    for (final fine in ['/', '/running', '/run/v/a', '/dev/x', '/device', '/data']) {
+      expect(whyNotArchive(fine, mounts), isNull, reason: fine);
+    }
+    final c = ContainerDetail.fromJson({'HostConfig': {'Tmpfs': {'/tmp': 'size=1m'}}});
+    expect(whyNotArchive('/tmp/x', c.mounts), isNotNull);
   });
 
   test('names for the phone cannot lead anywhere or trick the eye', () {

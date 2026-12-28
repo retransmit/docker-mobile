@@ -96,7 +96,15 @@ class SshTransport implements Transport {
     unawaited(watched.stuck.then((_) => stop()));
     Duplex? conn;
     try {
-      final open = conn = await _openDuplex();
+      // On a half open connection this stands still, and nothing else ends it.
+      final opening = _openDuplex();
+      final Duplex open;
+      try {
+        open = conn = await Future.any<Duplex>([opening.timeout(headerTimeout), ended.future]);
+      } catch (_) {
+        opening.then((late) => late.close()).ignore();
+        rethrow;
+      }
       writeHttpRequest(open.add, method: 'PUT', path: _pathWithQuery(path, query), headers: {
         'Content-Type': 'application/x-tar',
         'Content-Length': '$length',

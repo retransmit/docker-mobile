@@ -129,6 +129,25 @@ void main() {
     expect(shown(tester), contains('new.txt'));
   });
 
+  testWidgets('what is only in memory is listed but not copied', (tester) async {
+    final d = await pump(tester, prepare: (d) => d.mounts = [{'Type': 'tmpfs', 'Source': '', 'Destination': '/srv', 'RW': true}]);
+    expect(find.textContaining('In memory only'), findsOneWidget);
+    await tester.tap(find.byTooltip('Upload here'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Docker cannot copy files there'), findsOneWidget);
+    expect(d.calls.where((c) => c.path.endsWith('/archive')), isEmpty);
+  });
+
+  testWidgets('without stat a file keeps its owner all the same', (tester) async {
+    final d = await pump(tester, prepare: (d) => d.noStat = true);
+    phone.toOpen[const PhoneFile(uri: '1', name: 'zoo.txt')] = [7];
+    await tester.tap(find.byTooltip('Upload here'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    expect(d.placed, ['into']);
+  });
+
   testWidgets('never puts a file in the place of a folder', (tester) async {
     final d = await pump(tester);
     phone.toOpen[const PhoneFile(uri: '1', name: 'conf')] = [7];

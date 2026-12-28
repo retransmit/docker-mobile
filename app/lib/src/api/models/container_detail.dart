@@ -164,6 +164,11 @@ class ContainerDetail {
       ports: _parsePorts(netSettings['Ports'] as Map<String, dynamic>?),
       mounts: ((json['Mounts'] as List?) ?? const [])
           .map((m) => MountInfo.fromJson(m as Map<String, dynamic>))
+          .followedBy([
+            // Those given with --tmpfs are not among the mounts.
+            for (final at in ((hostConfig['Tmpfs'] as Map?) ?? const {}).keys)
+              MountInfo(type: 'tmpfs', source: 'tmpfs', destination: '$at', mode: '', rw: true),
+          ])
           .toList(),
       env: (config['Env'] as List?)?.cast<String>() ?? const [],
       restartPolicy: (hostConfig['RestartPolicy'] as Map<String, dynamic>?)?['Name'] as String? ?? '',

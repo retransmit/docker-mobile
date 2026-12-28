@@ -4,9 +4,11 @@ import 'providers.dart' show ServerSize;
 const kLeastMemory = 6 * 1024 * 1024;
 const kRestartPolicies = ['no', 'on-failure', 'unless-stopped', 'always'];
 
-/// Why Docker would not take [to], or null.
-String? whyNotLimits(ContainerLimits to, ServerSize server) {
-  final memory = to.memory, cpus = to.nanoCpus, pids = to.pids;
+/// Why Docker would not take what is changed from [from] to [to], or null.
+String? whyNotLimits(ContainerLimits from, ContainerLimits to, ServerSize server) {
+  final memory = to.memory == from.memory ? null : to.memory;
+  final cpus = to.nanoCpus == from.nanoCpus ? null : to.nanoCpus;
+  final pids = to.pids == from.pids ? null : to.pids;
   if (memory != null && memory < kLeastMemory) return 'Docker wants at least 6 MB of memory.';
   if (cpus != null && cpus < 10000000) return 'Docker wants at least 0.01 CPUs.';
   if (cpus != null && server.cpus > 0 && cpus > server.cpus * 1000000000) return 'The server has ${server.cpus} CPUs.';
@@ -60,7 +62,7 @@ List<String> limitWarnings({
       'It uses more memory than that now. Docker may refuse, or the container may be killed.',
     if (memory != null && from.memory == null || (body['NanoCpus'] != null || body['CpuQuota'] != null) && from.nanoCpus == null)
       'Docker cannot take a limit of memory or CPUs away again. It can only be raised to all that the server has.',
-    if (isAgent && (memory != null || body.containsKey('NanoCpus') || body.containsKey('PidsLimit')))
+    if (isAgent && ['Memory', 'NanoCpus', 'CpuQuota', 'PidsLimit'].any(body.containsKey))
       'This looks like the agent the app is connected through. With too little it stops working, and so does this app.',
     if (isAgent && (body['RestartPolicy'] as Map?)?['Name'] == 'no')
       'This looks like the agent the app is connected through. After a reboot it would not come back by itself.',

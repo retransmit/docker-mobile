@@ -124,7 +124,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await pump(tester, networks, prepare: (d) => d.labels = {'org.opencontainers.image.title': 'docker-mobile-agent', 'com.docker.compose.project': 'st'});
     expect(find.byIcon(Icons.link_off), findsNothing);
-    expect(find.textContaining('Disconnect it on the server'), findsOneWidget);
+    expect(find.text('Connect to a network'), findsNothing);
+    expect(find.textContaining('Change its networks on the server'), findsOneWidget);
     expect(find.textContaining('the stack "st"'), findsOneWidget);
   });
 
@@ -143,6 +144,14 @@ void main() {
     expect(d.posts.single.path, '/containers/a/update');
     expect(d.posts.single.body, {'Memory': 32 * _mb, 'MemorySwap': 96 * _mb});
     expect(find.text('web: changed'), findsOneWidget);
+  });
+
+  testWidgets('limits: what Docker could not do is told', (tester) async {
+    await pump(tester, limits, prepare: (d) => d.onPost(RegExp('update'), (_) => http.Response('{"Warnings":["Limitation discarded."]}', 200)));
+    await tester.enterText(find.widgetWithText(TextField, 'Processes'), '50');
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    expect(find.text('Docker says: Limitation discarded.'), findsOneWidget);
   });
 
   testWidgets('limits: a first limit says that it stays', (tester) async {

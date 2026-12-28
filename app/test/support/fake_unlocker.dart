@@ -14,6 +14,13 @@ class FakeUnlocker implements Unlocker {
     return (_open = Completer()).future;
   }
 
+  int givenUp = 0;
+  @override
+  void giveUp() {
+    givenUp++;
+    _open = null;
+  }
+
   Future<void> answer(UnlockResult result) async {
     if (_open == null) await pumpEventQueue();
     _open!.complete(result);

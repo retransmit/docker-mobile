@@ -101,11 +101,16 @@ void main() {
     });
 
     test('what Docker would refuse is told before', () {
-      expect(whyNotLimits(const ContainerLimits(memory: 5 * _mb), _server), contains('6 MB'));
-      expect(whyNotLimits(const ContainerLimits(nanoCpus: 9000000000), _server), contains('8 CPUs'));
-      expect(whyNotLimits(const ContainerLimits(nanoCpus: 1), _server), contains('0.01'));
-      expect(whyNotLimits(const ContainerLimits(pids: 0), _server), isNotNull);
-      expect(whyNotLimits(const ContainerLimits(memory: 6 * _mb, nanoCpus: 8000000000, pids: 1), _server), isNull);
+      expect(whyNotLimits(const ContainerLimits(), const ContainerLimits(memory: 5 * _mb), _server), contains('6 MB'));
+      expect(whyNotLimits(const ContainerLimits(), const ContainerLimits(nanoCpus: 9000000000), _server), contains('8 CPUs'));
+      expect(whyNotLimits(const ContainerLimits(), const ContainerLimits(nanoCpus: 1), _server), contains('0.01'));
+      expect(whyNotLimits(const ContainerLimits(), const ContainerLimits(pids: 0), _server), isNotNull);
+      expect(whyNotLimits(const ContainerLimits(), const ContainerLimits(memory: 6 * _mb, nanoCpus: 8000000000, pids: 1), _server), isNull);
+    });
+
+    test('what is not changed is not checked', () {
+      const from = ContainerLimits(nanoCpus: 99000000000, cpuPeriod: 100000);
+      expect(whyNotLimits(from, const ContainerLimits(nanoCpus: 99000000000, memory: 64 * _mb), _server), isNull);
     });
 
     test('warns before what cannot be taken back or can stop something', () {
@@ -117,6 +122,7 @@ void main() {
       expect(warn({'Memory': 10}, from: const ContainerLimits(memory: 50), now: 20).single, contains('killed'));
       expect(warn({'PidsLimit': 10}), isEmpty);
       expect(warn({'PidsLimit': 10}, agent: true).single, contains('agent'));
+      expect(warn({'CpuPeriod': 1, 'CpuQuota': 10}, from: const ContainerLimits(nanoCpus: 1), agent: true).single, contains('agent'));
       expect(warn({'RestartPolicy': {'Name': 'no'}}, agent: true).single, contains('reboot'));
     });
   });

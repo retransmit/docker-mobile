@@ -83,7 +83,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
                     [
                       if (entry.target != null) 'Leads to ${entry.target}',
                       if (entry.size != null && !folder) '${entry.size} bytes',
-                      if (entry.changed != null && entry.target == null) 'Owner ${entry.uid}:${entry.gid}, mode ${entry.mode.toRadixString(8)}',
+                      if (entry.mode != null && entry.target == null) 'Owner ${entry.uid}:${entry.gid}, mode ${entry.mode!.toRadixString(8)}',
                     ].join('\n'),
                     style: Theme.of(sheet).textTheme.bodySmall,
                   ),
@@ -100,6 +100,9 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
       ),
     );
     if (!mounted) return;
+    if (choice == null) return;
+    final why = whyNotArchive(path, ref.read(containerDetailProvider(widget.containerId)).valueOrNull?.mounts ?? const []);
+    if (why != null) return _tell(why);
     if (choice == 'view') _view(path);
     if (choice == 'download' && _free) _download(path, folder: folder);
   }
@@ -137,6 +140,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     if (!_free) return;
     final on = mountOf(folder, mounts);
     if (on != null && !on.rw) return _tell('This folder is mounted read-only in the container.');
+    final live = whyNotArchive(folder, mounts);
+    if (live != null) return _tell(live);
     final notifier = ref.read(transferProvider.notifier);
     final files = await notifier.choose();
     final client = ref.read(dockerClientProvider);
@@ -217,6 +222,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
               onPressed: c == null
                   ? null
                   : () {
+                      final why = whyNotArchive(path, c.mounts);
+                      if (why != null) return _tell(why);
                       if (_free) _download(path, folder: true);
                     },
             ),

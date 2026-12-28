@@ -28,6 +28,9 @@ class TarEntry {
   /// What is in the file. It ends with an error if the archive ends early or
   /// has a second entry. Has to be listened to, or cancelled.
   final Stream<List<int>> content;
+  /// Closes it without reading it.
+  void drop() => content.listen(null, onError: (Object _) {}).cancel().ignore();
+
   const TarEntry({required this.kind, required this.size, required this.target, required this.content});
 }
 
@@ -67,7 +70,7 @@ Future<TarEntry> readSingle(Stream<List<int>> tar) async {
       if (size < 0) size = own;
       if (size < 0) throw const TarException('The archive has a wrong size in it.');
       if (kind != TarKind.file) {
-        await reader.cancel();
+        reader.cancel().ignore(); // there can be a lot more of it
         return TarEntry(
             kind: kind, size: 0, target: target.isEmpty ? _text(header.sublist(157, 257)) : target, content: const Stream.empty());
       }

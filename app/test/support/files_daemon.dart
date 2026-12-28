@@ -15,6 +15,18 @@ class FilesDaemon extends FakeTransport {
   /// Path to what is in it; null is a folder.
   final files = <String, List<int>?>{'/': null, '/srv': null};
   final owner = <String, String>{};
+
+  /// Links by their path; what they lead to is in [files].
+  final links = <String, String>{};
+
+  /// The container has no `stat`.
+  bool noStat = false;
+
+  /// What the script that puts an upload in place ends with instead.
+  int? placeCode;
+
+  /// How each upload was put in place.
+  final placed = <String>[];
   bool running = true, shell = true;
   List<Map<String, Object>> mounts = [];
   final _runs = <String, List<String>>{};
@@ -61,8 +73,18 @@ class FilesDaemon extends FakeTransport {
     }
     if (cmd[2].contains('mv -f')) {
       final folder = cmd[4], part = '$folder/${cmd[5].substring(2)}', name = '$folder/${cmd[6].substring(2)}';
+      placed.add(cmd[7]);
+      if (placeCode != null) {
+        code(placeCode!);
+        return const [];
+      }
+      if (cmd[7] == 'new' && files.containsKey(name)) {
+        code(49);
+        return const [];
+      }
       files[name] = files.remove(part);
-      owner[name] = owner.remove(part)!;
+      final from = owner.remove(part)!;
+      if (cmd[7] != 'into') owner[name] = from;
       return const [];
     }
     final path = cmd[4];
@@ -74,11 +96,35 @@ class FilesDaemon extends FakeTransport {
     return _frame(utf8.encode('DM1 ${names.length} 0\n'
         '${names.isEmpty ? '' : '${names.map((n) => '$n\u0000').join()}${names.map((n) {
             final f = files['$prefix$n'];
+            if (noStat) return cmd[5].isEmpty ? '${f == null ? '4000' : '8000'}\n' : '';
             return '${f == null ? '41ed' : '81a0'} ${f?.length ?? 0} 1600000000 7 8\n';
           }).join()}LINKS\n'}'));
   }
 
+  int opened = 0;
+
+  /// Gives a file in the place of every folder, to have something to count.
+  bool wholeFolders = false;
+
+  static Uint8List _entry(String type, [String target = '']) {
+    final h = Uint8List(1536)..setAll(0, ascii.encode('x'));
+    h
+      ..setAll(124, ascii.encode('00000000000'))
+      ..[156] = type.codeUnitAt(0)
+      ..setAll(157, utf8.encode(target))
+      ..fillRange(148, 156, 32);
+    final sum = h.take(512).fold<int>(0, (a, b) => a + b);
+    return h..setAll(148, ascii.encode('${sum.toRadixString(8).padLeft(6, '0')}\u0000 '));
+  }
+
+  static Uint8List linkArchive(String target) => _entry('2', target);
+  static Uint8List folderArchive() => _entry('5');
+
   static const _gone = DockerError(DockerErrorKind.network, 'connection lost');
+
+  @override
+  Future<http.Response> post(String path, {Map<String, String>? query, Object? body, Map<String, String>? headers}) =>
+      down ? Future.error(_gone) : super.post(path, query: query, body: body, headers: headers);
 
   @override
   Stream<List<int>> stream(String path, {Map<String, String>? query}) async* {
@@ -89,8 +135,17 @@ class FilesDaemon extends FakeTransport {
     calls.add(RecordedCall('STREAM', path, query: query));
     if (down) throw _gone;
     final at = query!['path']!;
+    opened++;
     final content = files[at];
+    if (links[at] case final target?) {
+      yield linkArchive(target);
+      return;
+    }
     if (!files.containsKey(at)) throw const DockerError(DockerErrorKind.notFound, 'Could not find the file', statusCode: 404);
+    if (content == null && !wholeFolders) {
+      yield folderArchive();
+      return;
+    }
     final all = <int>[];
     await tarOf(name: at.split('/').last, size: (content ?? const []).length, content: Stream.value(content ?? const []), changed: DateTime.utc(2021))
         .forEach(all.addAll);
@@ -142,6 +197,10 @@ class FakePhone extends Phone {
   final toOpen = <PhoneFile, List<int>>{};
   final deleted = <String>[];
   bool cancelDialog = false;
+  bool noDialog = false;
+
+  /// Files that are open for reading.
+  int reading = 0;
   int? full;
   String? asked;
 
@@ -151,8 +210,9 @@ class FakePhone extends Phone {
   @override
   Future<String?> saveAs(String name) async {
     asked = name;
+    if (noDialog) throw const PhoneException('This phone has no app to choose files with.');
     if (cancelDialog) return null;
-    saved['content://$name'] = [];
+    saved.putIfAbsent('content://$name', () => []);
     return 'content://$name';
   }
 
@@ -160,16 +220,23 @@ class FakePhone extends Phone {
   Future<List<PhoneFile>> openFiles() async => toOpen.keys.toList();
 
   @override
-  Future<PhoneWriter> write(String uri) async => _FakeWriter(this, uri);
+  Future<PhoneWriter> write(String uri) async {
+    saved[uri] = [];
+    return _FakeWriter(this, uri);
+  }
 
-  @override
-  Future<void> delete(String uri) async {
+  void _delete(String uri) {
     saved.remove(uri);
     deleted.add(uri);
   }
 
   @override
-  Future<(int, Stream<List<int>>)> read(String uri) async {
+  Future<void> deleteIfEmpty(String uri) async {
+    if (saved[uri]!.isEmpty) _delete(uri);
+  }
+
+  @override
+  Future<PhoneReader> read(String uri) async {
     final content = toOpen.entries.singleWhere((e) => e.key.uri == uri).value;
     Stream<List<int>> pieces() async* {
       for (var i = 0; i < content.length; i += 500) {
@@ -177,7 +244,8 @@ class FakePhone extends Phone {
       }
     }
 
-    return (content.length, pieces());
+    reading++;
+    return PhoneReader(size: content.length, content: pieces(), close: () async => reading--);
   }
 }
 
@@ -194,5 +262,5 @@ class _FakeWriter implements PhoneWriter {
   @override
   Future<void> finish() async {}
   @override
-  Future<void> discard() => phone.delete(uri);
+  Future<void> discard() async => phone._delete(uri);
 }
