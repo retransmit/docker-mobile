@@ -70,17 +70,17 @@ class FilesDaemon extends FakeTransport {
       code(127);
       return _frame(utf8.encode('OCI runtime exec failed: exec: "sh": executable file not found in \$PATH'));
     }
-    if (cmd[2].contains('mkdir')) {
+    if (cmd[2].contains('mkdir -m 700')) {
       files['${cmd[4]}/${cmd[5]}'] = null;
-      return _frame(utf8.encode('77 drwx------ 0 0\n'));
+      return _frame(utf8.encode('77 drwx------ 0 0 safe\n'));
     }
-    if (cmd[2].contains('= "\$3" ]') && cmd[6] != '77 drwx------ 0 0') throw StateError('another folder');
-    if (cmd[2].contains('rm -f part old\nrmdir')) {
+    if (cmd[2].contains('= "\$3" ]') && cmd[6] != '77 drwx------ 0 0 safe') throw StateError('another folder');
+    if (cmd[2].contains('rm -f part old "./out/')) {
       dropped++;
       files.removeWhere((path, _) => path.startsWith('${cmd[4]}/${cmd[5]}'));
       return const [];
     }
-    if (cmd[2].contains('mv -f')) {
+    if (cmd[2].contains('place()')) {
       final stage = '${cmd[4]}/${cmd[5]}', name = '${cmd[4]}/${cmd[7]}';
       placed.add(cmd[8]);
       if (placeCode != null) {

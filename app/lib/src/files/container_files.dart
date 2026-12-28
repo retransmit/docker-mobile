@@ -125,7 +125,8 @@ Future<FileText> readText(DockerApiClient client, String containerId, String pat
 const kPart = 'part';
 
 /// The folder an upload goes to first. [id] is its number on the disk, its
-/// rights and its owner: another folder of that name has another one.
+/// rights, its owner and what kind of disk it is on: another folder of that
+/// name has another one.
 class Stage {
   final String name, id;
   const Stage(this.name, this.id);
@@ -134,6 +135,10 @@ class Stage {
   /// to one owner, and Docker cannot unpack a file of another one there.
   int get uid => int.parse(id.split(' ')[2]);
   int get gid => int.parse(id.split(' ')[3]);
+
+  /// Only root can enter it. Otherwise nothing is changed about the file any
+  /// more once it is there, so it has to come with its final [mode].
+  bool get isSafe => id.endsWith(' safe');
 }
 
 /// Goes into the folder `$2` in `$1` and makes sure that it is one of root
@@ -152,13 +157,14 @@ go() {
   cd "./$1" || exit 50
   [ "$(pwd -P)" = "$top/$1" ] || exit 50
   set -- $(ls -di .) $(ls -ldn .)
-  id="$1 $3 $5 $6"
+  id="$1 $3 $5 $6 safe"
   case "$3 $5" in drwx--[-S]---*' 0') disk=; return ;; esac
   case $(stat -f -c %t . 2>/dev/null) in
     4d44 | 2011bab0 | 5346544e | 7366746e | ff534d42 | fe534d42 | 517b | 1021997) disk=plain ;;
     6969 | 65735546) disk=far ;;
     *) exit 50 ;;
   esac
+  id="$1 $3 $5 $6 $disk"
 }
 cd -- "$1" || exit 47
 ''';
@@ -192,24 +198,36 @@ f=/proc/$$/fd
 if [ "$5" = new ] && { [ -e "$t" ] || [ -L "$t" ]; }; then exit 49; fi
 exec 3< part
 [ -f $f/3 ] && [ "$(readlink $f/3)" = "$top/$2/part" ] || exit 50
-if [ "$disk" = plain ]; then
-  mv -f part "$t" && { rmdir "../$2"; exit 0; }
+# Into the folder above, not onto a name in it: a link of that name would
+# lead somewhere else. That folder is the one we came from, whatever its
+# name is by now.
+place() {
+  mkdir out && mv part "./out/$1" || exit 50
+  mv -f "./out/$1" .. 2>/dev/null && { rmdir out; return 0; }
+  mv "./out/$1" part && rmdir out
+  return 1
+}
+done_() { rm -f part old; rmdir "../$1"; exit 0; }
+if [ -n "$disk" ]; then
+  # Only a share that may keep rights has some to lose.
+  [ "$disk $5" != 'far into' ] && place "$4" && done_ "$2"
   exit 50
 fi
 if [ "$5" != into ]; then
-  chmod "$7" $f/3 && { [ "$6" = 0:0 ] || chown "$6" $f/3; } && mv -f part "$t" && { rmdir "../$2"; exit 0; }
-fi 2>/dev/null
-[ -z "$disk" ] && [ -f "$t" ] && [ ! -L "$t" ] || exit 50
+  chmod "$7" $f/3 && { [ "$6" = 0:0 ] || chown "$6" $f/3; } 2>/dev/null && place "$4" && done_ "$2"
+fi
+[ -f "$t" ] && [ ! -L "$t" ] || exit 50
 exec 4<> "$t"
 [ -f $f/4 ] && [ "$(readlink $f/4)" = "$top/$4" ] || exit 50
 (set -C; cat < $f/4 > old) || exit 50
-if cat < $f/3 > $f/4; then rm -f part old; rmdir "../$2"; exit 0; fi
+cat < $f/3 > $f/4 && done_ "$2"
 if cat < old > $f/4; then exit 50; fi
 exit 51
 ''';
 
 const _dropScript = '$_enter' r'''
-rm -f part old
+rm -f part old "./out/$4"
+[ ! -d out ] || rmdir out
 rmdir "../$2"
 ''';
 
@@ -233,7 +251,7 @@ Future<Stage> makeStage(DockerApiClient client, String containerId, String folde
   final name = '.upload-${[for (var i = 0; i < 8; i++) random.nextInt(16).toRadixString(16)].join()}';
   final run = await _script(client, containerId, stageScript, [folder, name]);
   final id = utf8.decode(run.out, allowMalformed: true).trim();
-  if (run.code != 0 || !RegExp(r'^\d+ \S+ \d+ \d+$').hasMatch(id)) {
+  if (run.code != 0 || !RegExp(r'^\d+ \S+ \d+ \d+ (safe|plain|far)$').hasMatch(id)) {
     throw FileProblem('Nothing can be put into this folder${run.err.isEmpty ? '.' : ': ${run.err}'}');
   }
   return Stage(name, id);
@@ -264,8 +282,8 @@ Future<void> placeUpload(DockerApiClient client, String containerId, String fold
 }
 
 /// Takes away what an upload left that did not get to its end.
-Future<void> removeStage(DockerApiClient client, String containerId, String folder, Stage stage) async {
-  final run = await _script(client, containerId, _dropScript, [folder, stage.name, stage.id], timeout: const Duration(seconds: 10));
+Future<void> removeStage(DockerApiClient client, String containerId, String folder, Stage stage, String name) async {
+  final run = await _script(client, containerId, _dropScript, [folder, stage.name, stage.id, name], timeout: const Duration(seconds: 10));
   if (run.code != 0) throw const FileProblem('The folder of the upload is still there.');
 }
 

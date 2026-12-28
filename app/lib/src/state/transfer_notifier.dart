@@ -227,7 +227,8 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             tar: tarOf(
               name: kPart,
               size: size,
-              mode: 0x180, // root alone, until it is in its place
+              // Root alone, until it is in its place.
+              mode: at.isSafe ? 0x180 : old?.mode ?? 0x1a4,
               uid: at.uid,
               gid: at.gid,
               changed: DateTime.now(),
@@ -250,7 +251,7 @@ class TransferNotifier extends StateNotifier<Transfer?> {
           var left = '';
           if (stage != null) {
             try {
-              await removeStage(_client() ?? client, containerId, folder, stage);
+              await removeStage(_client() ?? client, containerId, folder, stage, f.name);
             } catch (_) {
               left = '\nA part of it may be left there, in the hidden folder ${stage.name}.';
             }

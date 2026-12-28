@@ -52,11 +52,11 @@ Future<void> upload(String name, String folder, String file, List<int> content, 
   final stage = await makeStage(client, name, folder);
   try {
     await client.writeArchive(name, joinPath(folder, stage.name),
-        tar: tarOf(name: kPart, size: content.length, content: Stream.value(content), mode: 0x180, uid: stage.uid, gid: stage.gid, changed: DateTime.utc(2021)),
+        tar: tarOf(name: kPart, size: content.length, content: Stream.value(content), mode: stage.isSafe ? 0x180 : 0x1a4, uid: stage.uid, gid: stage.gid, changed: DateTime.utc(2021)),
         length: tarLength(kPart, content.length));
     await placeUpload(client, name, folder, stage, file, how: how);
   } catch (_) {
-    await removeStage(client, name, folder, stage);
+    await removeStage(client, name, folder, stage, file);
     rethrow;
   }
 }
@@ -189,7 +189,7 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
                 length: tarLength(kPart, content.length));
             await placeUpload(client, name, '/t', stage, file, how: how, owner: '5:6', mode: 0x1a0);
           } catch (_) {
-            await removeStage(client, name, '/t', stage);
+            await removeStage(client, name, '/t', stage, file);
             rethrow;
           }
         }
@@ -227,7 +227,7 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
 ''');
             final script = placeScript.replaceFirst(before, '$swap\n$before');
             expect(script, isNot(placeScript));
-            final id = (await docker(['exec', '-u', '0', name, 'sh', '-c', 'cd $at; set -- \$(ls -di .) \$(ls -ldn .); echo "\$1 \$3 \$5 \$6"']));
+            final id = (await docker(['exec', '-u', '0', name, 'sh', '-c', 'cd $at; set -- \$(ls -di .) \$(ls -ldn .); echo "\$1 \$3 \$5 \$6 safe"']));
             await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x', id, 'conf', 'into', '0:0', '600'],
                 user: '0', timeout: const Duration(seconds: 20));
             final why = '$what, before $before';
@@ -242,6 +242,19 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
               expect(await docker(['exec', '-u', '0', name, 'cat', '/open/conf']), isNot(contains('evil')), reason: why);
             }
           }
+        }
+
+        // A new file must not land where a planted link leads.
+        for (final link in ['/root', '/root/new', '/root/guarded']) {
+          await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+rm -rf /open /root/part /root/conf /root/new; mkdir -m 777 /open; echo old > /open/conf; mkdir -m 700 $at; echo mine > $at/part; chmod 600 $at/part
+''');
+          final script = placeScript.replaceFirst('  mv -f "./out', '  ln -sfn $link /open/conf\n  mv -f "./out');
+          expect(script, isNot(placeScript));
+          final id = await docker(['exec', '-u', '0', name, 'sh', '-c', 'cd $at; set -- \$(ls -di .) \$(ls -ldn .); echo "\$1 \$3 \$5 \$6 safe"']);
+          await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x', id, 'conf', '', '0:0', '644'], user: '0');
+          expect(await docker(['exec', '-u', '0', name, 'sh', '-c', 'cat /root/guarded; ls -A /root/new /root/conf /root/part 2>/dev/null; true']), 'guarded', reason: link);
+          expect(await docker(['exec', '-u', '0', name, 'sh', '-c', 'cat /open/conf; ls -A /open']), 'mine\nconf', reason: link);
         }
 
         // The same while the folder is being made: then there is no upload.
