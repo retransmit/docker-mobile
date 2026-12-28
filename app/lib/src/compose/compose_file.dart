@@ -38,7 +38,8 @@ class ComposeResource {
 class HostPath {
   final String path, target;
   final int line;
-  const HostPath(this.path, this.target, this.line);
+  final bool readOnly;
+  const HostPath(this.path, this.target, this.line, {this.readOnly = false});
 }
 
 class ComposeService {
@@ -516,7 +517,9 @@ class _Reader {
         if (RegExp(r'^(lower|upper|work|data)dir\+?=').hasMatch(o)) ...o.substring(o.indexOf('=') + 1).split(':').where((d) => d.isNotEmpty),
     ];
     final local = const {null, '', 'local'}.contains(_text(map['driver'], 'driver'));
-    final elsewhere = const {'nfs', 'nfs4', 'cifs', 'smb3', 'tmpfs', 'overlay'}.contains(options['type']);
+    // With bind, Linux takes the folder and does not look at the type.
+    final bind = how.contains('bind') || how.contains('rbind');
+    final elsewhere = !bind && const {'nfs', 'nfs4', 'cifs', 'smb3', 'tmpfs', 'overlay'}.contains(options['type']);
     // Compose hands these on as they are. Docker does not find them, or finds
     // something else than one would think.
     if (local && (device.isNotEmpty && !elsewhere && !device.startsWith('/') || dirs.any((d) => !d.startsWith('/')))) {
@@ -524,7 +527,7 @@ class _Reader {
     }
     // Whatever kind of mount it is: these come from the server itself.
     final paths = [
-      if (device.startsWith('/') && options['type'] != 'cifs' && options['type'] != 'smb3') _tidy(device),
+      if (device.startsWith('/') && (bind || options['type'] != 'cifs' && options['type'] != 'smb3')) _tidy(device),
       for (final dir in dirs) _tidy(dir),
     ];
     return ComposeResource(key: key, name: name, external: external, line: node.line, hostPaths: paths, body: {
@@ -812,7 +815,7 @@ class _Reader {
       if (!target.startsWith('/')) _bad(n, 'The path inside the container has to start with /');
       if (type == 'bind') {
         final path = _hostPath(n, source!);
-        hostPaths.add(HostPath(path, target, n.line));
+        hostPaths.add(HostPath(path, target, n.line, readOnly: readOnly));
         if (propagation == null && createHostPath) {
           binds.add('$path:$target:${[readOnly ? 'ro' : 'rw', ?selinux].join(',')}');
           return;
@@ -831,7 +834,7 @@ class _Reader {
         final volume = _volumes[source] ?? _bad(n, 'The volume "$source" is not in the list of volumes at the end of the file');
         _usedVolumes.add(source);
         name = volume.name;
-        hostPaths.addAll([for (final path in volume.hostPaths) HostPath(path, target, n.line)]);
+        hostPaths.addAll([for (final path in volume.hostPaths) HostPath(path, target, n.line, readOnly: readOnly)]);
         if (!noCopy && subpath == null) {
           binds.add('$name:$target:${[readOnly ? 'ro' : 'rw', ?selinux].join(',')}');
           return;

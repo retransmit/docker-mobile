@@ -127,6 +127,8 @@ Object? settings(Map<String, dynamic> c, String stack) {
   // Compose writes these in any order.
   (config['Labels'] as Map).update('com.docker.compose.depends_on', (v) => ('$v'.split(',')..sort()).join(','));
   final host = {...c['HostConfig'] as Map};
+  // Compose lists them in any order.
+  if (host['Mounts'] != null) host['Mounts'] = [...host['Mounts'] as List]..sort((a, b) => jsonEncode(a).compareTo(jsonEncode(b)));
   if (host['OomKillDisable'] == false) host.remove('OomKillDisable'); // written out by Compose
   for (final list in ['Binds', 'ExtraHosts']) {
     if (host[list] != null) host[list] = [...host[list] as List]..sort();

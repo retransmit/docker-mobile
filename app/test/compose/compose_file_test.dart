@@ -120,7 +120,7 @@ void main() {
     });
   }
 
-  for (final options in ['type: ext4, device: dev/sda1', 'type: none, o: bind, device: etc', 'device: etc', 'type: overlay, o: "lowerdir=etc", device: overlay', 'type: overlay, o: "lowerdir=/a:etc", device: overlay']) {
+  for (final options in ['type: tmpfs, o: bind, device: etc', 'type: ext4, device: dev/sda1', 'type: none, o: bind, device: etc', 'device: etc', 'type: overlay, o: "lowerdir=etc", device: overlay', 'type: overlay, o: "lowerdir=/a:etc", device: overlay']) {
     test('a volume with $options needs the whole path', () {
       final file = readCompose('services: {a: {image: x}}\nvolumes: {k: {driver_opts: {$options}}}', name: 's');
       expect(file.problems.single.text, contains('start with /'));

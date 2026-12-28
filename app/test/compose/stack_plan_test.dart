@@ -186,9 +186,11 @@ void main() {
     expect(p.warnings.join(), contains('control the whole server: it gets the folder /'));
   });
 
-  for (final (options, what) in const [
+  for (final (options, what) in [
     ('type: none, o: bind, device: /etc', 'the folder /etc'),
     ('type: ext4, device: /dev/sda1', 'the device /dev/sda1'),
+    for (final type in ['cifs', 'smb3', 'nfs', 'tmpfs', 'overlay']) ('type: $type, o: bind, device: /etc', 'the folder /etc'),
+    ('type: cifs, o: "rw,rbind", device: //etc', 'the folder /etc'),
     ('type: none, o: "rw, bind", device: /root/.ssh', 'the folder /root/.ssh'),
     ('type: overlay, o: "lowerdir+=/etc,upperdir=/a", device: overlay', 'the folder /etc'),
     ('type: overlay, o: "lowerdir=/,upperdir=/a", device: overlay', 'the folder /'),
@@ -208,6 +210,15 @@ void main() {
   test('says nothing about harmless paths below such folders', () {
     const paths = ['/etc/localtime', '/etc/timezone', '/dev/dri', '/dev/ttyUSB0', '/dev/shm', '/dev/net/tun', '/usr/share/zoneinfo', '/run/udev', '/home/me/docker/x', '/var/log/nginx'];
     expect(plan('services: {a: {image: x, volumes: [${paths.map((p) => '"$p:/m$p:ro"').join(', ')}]}}').warnings, isEmpty);
+  });
+
+  test('a harmless folder is harmless only as long as it cannot be written to', () {
+    for (final path in ['/lib/modules', '/run/udev']) {
+      expect(plan('services: {a: {image: x, volumes: ["$path:/x:ro"]}}').warnings, isEmpty, reason: path);
+      expect(plan('services: {a: {image: x, volumes: ["$path:/x"]}}').warnings.join(), contains('it gets the folder $path'), reason: path);
+      expect(plan('services: {a: {image: x, volumes: [{type: bind, source: $path, target: /x, read_only: true}]}}').warnings, isEmpty);
+      expect(plan('services: {a: {image: x, volumes: ["vv:/x:ro"]}}\nvolumes: {vv: {driver_opts: {type: none, o: bind, device: $path}}}').warnings, isEmpty);
+    }
   });
 
   test('an ordinary service has no warnings', () {
