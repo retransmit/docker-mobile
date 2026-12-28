@@ -206,9 +206,9 @@ class DockerApiClient {
   /// Runs [cmd] and gives what it writes and how it ended. Without a terminal,
   /// so that no byte of the output is changed.
   Future<({List<int> out, String err, int code})> runCommand(String containerId, List<String> cmd,
-      {Duration timeout = const Duration(seconds: 30), int most = 4 << 20}) async {
+      {String? user, Duration timeout = const Duration(seconds: 30), int most = 4 << 20}) async {
     final resp = await _post('/containers/$containerId/exec',
-        body: {'AttachStdout': true, 'AttachStderr': true, 'Tty': false, 'Cmd': cmd});
+        body: {'AttachStdout': true, 'AttachStderr': true, 'Tty': false, 'User': ?user, 'Cmd': cmd});
     if (resp.statusCode != 201) throw DockerError.fromResponse(resp.statusCode, resp.body);
     final id = (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
     final out = BytesBuilder(), err = BytesBuilder();

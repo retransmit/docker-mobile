@@ -11,6 +11,7 @@ import 'widgets/error_view.dart';
 import 'widgets/resource_widgets.dart';
 import 'widgets/skeletons.dart';
 import 'widgets/write_gate.dart';
+import 'files_screen.dart';
 import 'logs_screen.dart';
 import 'route_is_open.dart';
 import 'exec_screen.dart';
@@ -158,6 +159,9 @@ class _Body extends ConsumerWidget {
         Card(
           child: Column(children: [
             for (final (icon, title, screen) in <(IconData, String, Widget)>[
+              // A container can hold passwords: not for a phone with read-only access.
+              if (!ref.watch(readOnlyProvider))
+                (Icons.folder_outlined, 'Files', FilesScreen(containerId: containerId, containerName: containerName)),
               (Icons.hub_outlined, 'Networks', ContainerNetworksScreen(containerId: containerId, containerName: containerName)),
               (Icons.speed, 'Limits and restart', ContainerLimitsScreen(containerId: containerId, containerName: containerName)),
             ])

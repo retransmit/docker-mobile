@@ -30,13 +30,16 @@ class PortMapping {
 }
 
 class MountInfo {
+  /// `volume`, `bind`, `tmpfs` and others.
+  final String type;
   final String source;
   final String destination;
   final String mode;
   final bool rw;
-  const MountInfo({required this.source, required this.destination, required this.mode, required this.rw});
+  const MountInfo({this.type = '', required this.source, required this.destination, required this.mode, required this.rw});
 
   factory MountInfo.fromJson(Map<String, dynamic> json) => MountInfo(
+        type: json['Type'] as String? ?? '',
         source: json['Source'] as String? ?? '',
         destination: json['Destination'] as String? ?? '',
         mode: json['Mode'] as String? ?? '',
