@@ -105,6 +105,21 @@ void main() {
   broken('deep nesting', '${'[' * 5000}${']' * 5000}', '');
   broken('an unknown volume driver setting', 'services: {a: {image: x}}\nvolumes: {v: {foo: 1}}', 'v: foo');
 
+  for (final kind in ['networks', 'volumes']) {
+    for (final name in [r'x/../../containers/abc', r'x HTTP/1.1\r\nHost: y', 'a?b=c', '-x', 'a:b', '']) {
+      for (final external in ['', ', external: true']) {
+        test('$kind cannot be called "$name"$external', () {
+          final file = readCompose('services: {a: {image: x}}\n$kind: {k: {name: "$name"$external}}', name: 's');
+          expect(file.problems.single.text, contains('This name is not allowed'));
+        });
+      }
+    }
+    test('$kind cannot have such a name as their key either', () {
+      final file = readCompose('services: {a: {image: x}}\n$kind: {"a/b": {external: true}}', name: 's');
+      expect(file.problems.single.text, contains('This name is not allowed'));
+    });
+  }
+
   test('nothing of the file but names is in a problem', () {
     final file = readCompose('''
 services:

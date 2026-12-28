@@ -28,10 +28,10 @@ class ComposeResource {
   /// For Docker's create, without the labels of Compose.
   final Map<String, dynamic> body;
 
-  /// The folder of the server that a volume really is.
-  final String? hostPath;
+  /// The folders or disks of the server that a volume really is.
+  final List<String> hostPaths;
   const ComposeResource(
-      {required this.key, required this.name, required this.external, required this.line, required this.body, this.hostPath});
+      {required this.key, required this.name, required this.external, required this.line, required this.body, this.hostPaths = const []});
 }
 
 /// A folder or file of the server that a service gets.
@@ -460,11 +460,18 @@ class _Reader {
     return (_bool(node, 'external') ?? false, null);
   }
 
+  /// Docker's own rule. A name goes into the address of a request, too.
+  String _allowed(Node node, String name) {
+    // Before the stack has a name, its place is empty.
+    if (RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$').hasMatch(name) && (!name.startsWith('_') || _name.isEmpty)) return name;
+    _bad(node, 'This name is not allowed. It has only letters, digits, - _ and .');
+  }
+
   ComposeResource _network(String key, Node node) {
     final map = _map(node, key);
     _only(map, key, const {'name', 'external', 'driver', 'driver_opts', 'internal', 'attachable', 'enable_ipv6', 'ipam', 'labels'});
     final (external, oldName) = _external(map);
-    final name = oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key');
+    final name = _allowed(node, oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key'));
     final ipam = _map(map['ipam'], 'ipam');
     _only(ipam, 'ipam', const {'driver', 'config', 'options'});
     final config = [
@@ -501,12 +508,22 @@ class _Reader {
     final map = _map(node, key);
     _only(map, key, const {'name', 'external', 'driver', 'driver_opts', 'labels'});
     final (external, oldName) = _external(map);
-    final name = oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key');
+    final name = _allowed(node, oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key'));
     final options = _labels(map['driver_opts']);
-    final bound = (options['o'] ?? '').split(',').any((o) => o == 'bind' || o == 'rbind') ? options['device'] : null;
+    final device = options['device'] ?? '', how = (options['o'] ?? '').split(',').map((o) => o.trim()).toList();
     // Compose hands it on as it is, and Docker then does not find it.
-    if (bound != null && !bound.startsWith('/')) _bad(map['driver_opts']!, 'The folder under "device" has to start with /');
-    return ComposeResource(key: key, name: name, external: external, line: node.line, hostPath: bound == null ? null : _tidy(bound), body: {
+    if ((how.contains('bind') || how.contains('rbind')) && !device.startsWith('/')) {
+      _bad(map['driver_opts']!, 'The folder under "device" has to start with /');
+    }
+    // Whatever kind of mount it is: these come from the server itself.
+    final paths = [
+      if (device.startsWith('/')) _tidy(device),
+      for (final o in how)
+        if (RegExp(r'^(lower|upper|work)dir=').hasMatch(o))
+          for (final dir in o.substring(o.indexOf('=') + 1).split(':'))
+            if (dir.startsWith('/')) _tidy(dir),
+    ];
+    return ComposeResource(key: key, name: name, external: external, line: node.line, hostPaths: paths, body: {
       'Name': name,
       'Driver': ?_text(map['driver'], 'driver'),
       if (map['driver_opts'] != null) 'DriverOpts': options,
@@ -810,7 +827,7 @@ class _Reader {
         final volume = _volumes[source] ?? _bad(n, 'The volume "$source" is not in the list of volumes at the end of the file');
         _usedVolumes.add(source);
         name = volume.name;
-        if (volume.hostPath case final path?) hostPaths.add(HostPath(path, target, n.line));
+        hostPaths.addAll([for (final path in volume.hostPaths) HostPath(path, target, n.line)]);
         if (!noCopy && subpath == null) {
           binds.add('$name:$target:${[readOnly ? 'ro' : 'rw', ?selinux].join(',')}');
           return;
