@@ -1,0 +1,48 @@
+name: odd
+services:
+  a:
+    image: alpine:3.20
+    command: "a \"\" b'c'd \"e\\\"f\" g\\\\h  i"
+    volumes:
+      - /s:/s:rslave
+      - /r:/r:ro,rshared
+      - /c:/c:cached
+      - vol:/v:Z
+      - vol:/w:ro,nocopy
+      - {type: bind, source: /n, target: /n, bind: {create_host_path: false}}
+      - {type: bind, source: /k, target: /k, bind: {selinux: z}}
+      - {type: volume, source: vol, target: /sub, volume: {subpath: s/t}}
+      - {type: volume, source: vol, target: /ro, read_only: true}
+      - old:/old
+      - ext:/ext
+    expose: ["81-82", "90/udp"]
+    ports: ["8000-8002:90", "4000-4001", "0.0.0.0:7000-7001:7000-7001/udp", "6060:6060/tcp"]
+    environment: {ID: null, EMPTY: null, NOPE: null}
+    env_file: [three.env]
+    pids_limit: 50
+    networks: {b: {priority: 1}, a: {priority: 1}, default: }
+    depends_on: {b: {condition: service_started, restart: true}}
+  b:
+    image: alpine:3.20
+    pid: service:c
+    ipc: service:c
+    healthcheck: {test: [CMD-SHELL, "a b"], disable: false}
+    stop_grace_period: 1h2m3.5s
+    mem_limit: 512mb
+    shm_size: 1.5gb
+    cpus: 2
+    tmpfs: [/a:ro, /b]
+    entrypoint: ["sh", ""]
+    labels: []
+  c:
+    image: alpine:3.20
+    networks: []
+volumes:
+  vol: {name: "v-${ID}"}
+  unused: {}
+  old: {external: {name: dmoldvol}}
+  ext: {external: true}
+networks:
+  a: {}
+  b:
+  notused: {}

@@ -1,0 +1,196 @@
+{
+ "connects": [],
+ "containers": {
+  "basic-db-1": {
+   "Env": [
+    "X=1",
+    "LONE",
+    "Y=a=b c",
+    "Z=\"quoted\"",
+    "EMPTY="
+   ],
+   "HostConfig": {
+    "Binds": [
+     "/tmp/up:/up:rw",
+     "/tmp/stack:/here:rw"
+    ],
+    "Mounts": [
+     {
+      "Source": "basic_dbdata",
+      "Target": "/var/lib/db",
+      "Type": "volume",
+      "VolumeOptions": {
+       "NoCopy": true
+      }
+     }
+    ],
+    "NetworkMode": "basic_default"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "a": "b",
+    "c": "",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "basic",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "db",
+    "d": "e=f"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "basic_default": {
+      "Aliases": [
+       "basic-db-1",
+       "db"
+      ]
+     }
+    }
+   }
+  },
+  "my-web": {
+   "Cmd": [
+    "sh",
+    "-c",
+    "echo hi $HOME \"x y\" 'a b' c d"
+   ],
+   "Env": [
+    "N=0.5",
+    "F=",
+    "M=15",
+    "G=1000",
+    "T=it's",
+    "E",
+    "A=1",
+    "C=1.1",
+    "J=true",
+    "Q=12345678901",
+    "K=1",
+    "B=yes",
+    "S=1000",
+    "I=31",
+    "R=-3",
+    "O=0644",
+    "P=a=b",
+    "D=420"
+   ],
+   "ExposedPorts": {
+    "4000/tcp": {},
+    "4001/tcp": {},
+    "4002/tcp": {},
+    "53/udp": {},
+    "80/tcp": {},
+    "81/tcp": {},
+    "82/tcp": {},
+    "85/udp": {},
+    "9000/tcp": {}
+   },
+   "HostConfig": {
+    "Binds": [
+     "basic_data:/again:ro",
+     "basic_data:/data:rw",
+     "/tmp/stack/conf:/conf:ro",
+     "/abs/path:/abs:ro,z"
+    ],
+    "Mounts": [
+     {
+      "Target": "/anon",
+      "Type": "volume"
+     }
+    ],
+    "NetworkMode": "basic_default",
+    "PortBindings": {
+     "4000/tcp": [
+      {
+       "HostPort": "3000"
+      }
+     ],
+     "4001/tcp": [
+      {
+       "HostPort": "3001"
+      }
+     ],
+     "4002/tcp": [
+      {
+       "HostPort": "3002"
+      }
+     ],
+     "53/udp": [
+      {
+       "HostIp": "127.0.0.1",
+       "HostPort": "53"
+      }
+     ],
+     "80/tcp": [
+      {},
+      {
+       "HostPort": "8080"
+      }
+     ],
+     "81/tcp": [
+      {
+       "HostIp": "::1",
+       "HostPort": "81"
+      }
+     ],
+     "82/tcp": [
+      {
+       "HostIp": "127.0.0.1"
+      }
+     ],
+     "9000/tcp": [
+      {}
+     ]
+    },
+    "RestartPolicy": {
+     "Name": "unless-stopped"
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "db:service_started:false",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "basic",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "web"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "basic_default": {
+      "Aliases": [
+       "my-web",
+       "web"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "networks": {
+  "basic_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "basic"
+   },
+   "Name": "basic_default"
+  }
+ },
+ "volumes": {
+  "basic_data": {
+   "Labels": {
+    "com.docker.compose.project": "basic",
+    "com.docker.compose.volume": "data"
+   },
+   "Name": "basic_data"
+  },
+  "basic_dbdata": {
+   "Labels": {
+    "com.docker.compose.project": "basic",
+    "com.docker.compose.volume": "dbdata"
+   },
+   "Name": "basic_dbdata"
+  }
+ }
+}

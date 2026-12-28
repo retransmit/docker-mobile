@@ -13,6 +13,7 @@ import 'package:docker_mobile/src/ui/connection_screen.dart';
 import 'package:docker_mobile/src/ui/home_screen.dart';
 import 'package:docker_mobile/src/ui/profiles_screen.dart';
 import 'package:docker_mobile/src/ui/widgets/resource_widgets.dart';
+import 'package:docker_mobile/src/ui/widgets/server_card.dart';
 
 import '../support/fake_session.dart';
 import '../support/stub_session.dart';
@@ -101,14 +102,14 @@ void main() {
     expect(find.textContaining('srv'), findsOneWidget);
     // New card-row structure: kind as a chip, host as monospace.
     expect(find.byType(MetaChip), findsOneWidget);
-    expect(find.text('ssh'), findsOneWidget);
+    expect(find.text('SSH'), findsOneWidget);
     expect(find.byType(MonoText), findsOneWidget);
   });
 
   testWidgets('+ opens the editor', (tester) async {
     await tester.pumpWidget(_wrap(InMemoryProfileStore()));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithIcon(FloatingActionButton, Icons.add));
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     expect(find.byType(ConnectionScreen), findsOneWidget);
   });
@@ -119,7 +120,9 @@ void main() {
         agent: AgentCredentials(baseUri: 'http://h:8080', token: 't')));
     await tester.pumpWidget(_wrap(store));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byType(PopupMenuButton<ServerMenu>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
@@ -325,7 +328,7 @@ void main() {
 
   testWidgets('the row menus are off while connecting', (tester) async {
     await pumpProfiles(tester, const SessionState(status: SessionStatus.connecting, profile: _a));
-    for (final menu in [find.byType(PopupMenuButton<String>).first, find.byType(PopupMenuButton<String>).last]) {
+    for (final menu in [find.byType(PopupMenuButton<ServerMenu>).first, find.byType(PopupMenuButton<ServerMenu>).last]) {
       await tester.tap(menu);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -403,7 +406,7 @@ void main() {
   testWidgets('Save & Connect from the editor connects on the list', (tester) async {
     final store = InMemoryProfileStore();
     final stub = await pumpList(tester, store);
-    await tester.tap(find.widgetWithIcon(FloatingActionButton, Icons.add));
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     await fillEditorAndTap(tester, 'Save & Connect');
     await tester.pumpAndSettle();
@@ -429,7 +432,7 @@ void main() {
     final store = InMemoryProfileStore();
     await store.add(_a);
     final stub = await pumpList(tester, store);
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byType(PopupMenuButton<ServerMenu>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
@@ -446,7 +449,7 @@ void main() {
   testWidgets('Save still just closes the editor', (tester) async {
     final store = InMemoryProfileStore();
     final stub = await pumpList(tester, store);
-    await tester.tap(find.widgetWithIcon(FloatingActionButton, Icons.add));
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     await fillEditorAndTap(tester, 'Save');
     await tester.pumpAndSettle();
@@ -464,7 +467,7 @@ void main() {
       store,
       FakeTransportFactory([const DockerError(DockerErrorKind.network, 'Cannot reach the daemon: refused')]),
     );
-    await tester.tap(find.widgetWithIcon(FloatingActionButton, Icons.add));
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     await fillEditorAndTap(tester, 'Save & Connect');
     await tester.pumpAndSettle();
@@ -481,7 +484,7 @@ void main() {
   testWidgets('Save & Connect to a reachable daemon opens Home over the list, not over the editor', (tester) async {
     final d = FakeDaemon();
     await pumpListWithSession(tester, InMemoryProfileStore(), FakeTransportFactory([d.transport]));
-    await tester.tap(find.widgetWithIcon(FloatingActionButton, Icons.add));
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     await fillEditorAndTap(tester, 'Save & Connect');
     await tester.pump();

@@ -70,19 +70,23 @@ class MonoText extends StatelessWidget {
 class MetaChip extends StatelessWidget {
   final String label;
   final IconData? icon;
-  const MetaChip(this.label, {super.key, this.icon});
+
+  /// For one that warns; otherwise the quiet colours of the theme.
+  final Color? color;
+  const MetaChip(this.label, {super.key, this.icon, this.color});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final ink = color ?? scheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: color?.withValues(alpha: 0.15) ?? scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 12, color: scheme.onSurfaceVariant), const SizedBox(width: 4)],
-          Text(label, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+          if (icon != null) ...[Icon(icon, size: 12, color: ink), const SizedBox(width: 4)],
+          Flexible(child: Text(label, style: TextStyle(fontSize: 11, color: ink, fontWeight: FontWeight.w500))),
         ],
       ),
     );

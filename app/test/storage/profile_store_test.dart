@@ -8,6 +8,23 @@ ConnectionProfile _agent(String id, String name) => ConnectionProfile(
     agent: const AgentCredentials(baseUri: 'http://h:8080', token: 't'));
 
 void main() {
+  test('the address has the port, also one the URL leaves out', () {
+    ConnectionProfile agent(String uri) => ConnectionProfile(
+        id: 'x', name: 'x', kind: ConnectionKind.agent, agent: AgentCredentials(baseUri: uri, token: 't'));
+    expect(agent('https://10.0.0.2:8443').address, '10.0.0.2:8443');
+    expect(agent('https://dm.example.org').address, 'dm.example.org:443');
+    expect(agent('http://dm.example.org/path').address, 'dm.example.org:80');
+    expect(agent('https://[fe80::1]:8443').address, '[fe80::1]:8443');
+    expect((agent('https://[fe80::1]:8443').host, agent('https://[fe80::1]:8443').port), ('fe80::1', 8443));
+    expect((agent('').address, agent('').port), ('', null));
+    const ssh = ConnectionProfile(id: 'x', name: 'x', kind: ConnectionKind.ssh,
+        ssh: SshCredentials(host: 'srv', port: 22, username: 'u', authMethod: SshAuthMethod.password));
+    expect(ssh.address, 'srv:22');
+    const tls = ConnectionProfile(id: 'x', name: 'x', kind: ConnectionKind.tls,
+        tls: TlsCredentials(host: 'srv', port: 2376, clientCertPem: '', clientKeyPem: ''));
+    expect(tls.address, 'srv:2376');
+  });
+
   test('agent/tls/ssh profiles round-trip via JSON', () {
     final agent = _agent('1', 'A');
     expect(ConnectionProfile.fromJson(agent.toJson()).agent!.baseUri, 'http://h:8080');

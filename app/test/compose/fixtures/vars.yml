@@ -1,0 +1,22 @@
+x-env: &env {TZ: "${TZ:-Europe/Berlin}", ID: "${ID}"}
+x-base: &base
+  image: alpine:${TAG:-3.20}
+  restart: always
+  environment: *env
+services:
+  a:
+    <<: *base
+    container_name: ${NAME}-a
+    ports: ["${PORT}:80"]
+    env_file: [one.env, {path: two.env, required: false}]
+    read_only: ${RO}
+  b:
+    <<: [*base, {hostname: hb}]
+    environment:
+      <<: *env
+      TZ: UTC
+      M1: "${NOPE-dash}${NOPE:-colon}${EMPTY-dash}${EMPTY:-colon}"
+      M2: "${ID:+set}${EMPTY+set}${EMPTY:+set}${NOPE+set}"
+      M3: "${NOPE:-${ID}-x}"
+      M4: $ID/$$ID/$${ID}
+    env_file: one.env

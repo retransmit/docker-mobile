@@ -28,6 +28,16 @@ void main() {
       expect(e.toString(), 'No such container: web');
     });
 
+    test('the end of a long daemon message stays: it says what is wrong', () {
+      final id = '0123456789ab${'c' * 52}';
+      final e = DockerError.fromResponse(500,
+          '{"message":"driver failed programming external connectivity on endpoint web ($id): Bind for 127.0.0.1:80 failed: port is already allocated"}');
+      expect(e.message, 'driver failed programming external connectivity on endpoint web (0123456789ab): Bind for 127.0.0.1:80 failed: port is already allocated');
+      final long = DockerError.fromResponse(500, '{"message":"start ${'x' * 900} the end"}').message;
+      expect(long, allOf(startsWith('start '), contains(' ... '), endsWith(' the end')));
+      expect(long.length, lessThan(420));
+    });
+
     test('plain text body becomes the message, clipped to 200 chars', () {
       expect(DockerError.fromResponse(500, '  boom  ').message, 'boom');
       final long = 'x' * 500;

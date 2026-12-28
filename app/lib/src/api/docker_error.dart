@@ -89,7 +89,7 @@ class DockerError implements Exception {
         final decoded = jsonDecode(t);
         if (decoded is Map) {
           final m = decoded['message'];
-          if (m is String && m.trim().isNotEmpty) return _clip(m.trim());
+          if (m is String && m.trim().isNotEmpty) return _clipDaemon(m.trim());
         }
       } catch (_) {
         // not JSON after all - fall through to the raw text
@@ -97,6 +97,12 @@ class DockerError implements Exception {
     }
     if (t.startsWith('<')) return null; // HTML from a proxy - use the label instead
     return _clip(t);
+  }
+
+  /// Docker puts one error inside the next, so the cause is at the end.
+  static String _clipDaemon(String message) {
+    final s = message.replaceAllMapped(RegExp(r'\b([0-9a-f]{12})[0-9a-f]{52}\b'), (m) => m[1]!);
+    return s.length > 400 ? '${s.substring(0, 150)} ... ${s.substring(s.length - 250)}' : s;
   }
 
   static String _clip(String s) => s.length > 200 ? '${s.substring(0, 200)}...' : s;

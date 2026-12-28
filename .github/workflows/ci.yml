@@ -196,3 +196,5 @@ jobs:
         run: app/e2e/run.sh docker-mobile-agent:e2e
       - name: Updating containers
         run: app/e2e/update.sh docker-mobile-agent:e2e
+      - name: Stacks from Compose text
+        run: app/e2e/compose.sh docker-mobile-agent:e2e

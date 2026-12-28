@@ -20,6 +20,7 @@ import '../storage/profile_store.dart';
 import '../transport/ssh/ssh_connection.dart';
 import '../transport/transport.dart';
 import 'events_feed.dart';
+import 'server_status.dart';
 
 /// The saved connection profiles store (overridden with an in-memory fake in tests).
 final profileStoreProvider = Provider<ProfileStore>((ref) => SecureProfileStore());
@@ -84,6 +85,17 @@ final dockerClientProvider = Provider<DockerApiClient?>((ref) {
 /// connected session.
 DockerApiClient? currentClient(Ref ref) =>
     ref.read(sessionProvider.notifier).client ?? ref.read(dockerClientProvider);
+
+/// Waits until the daemon can be reached again. Null when the connection
+/// [scope] stands for has ended, so that work never goes on on another server.
+Future<DockerApiClient?> connectedClient(ProviderContainer container, int? scope) async {
+  while (container.read(connectionScopeProvider) == scope && scope != null) {
+    final client = container.read(sessionProvider.notifier).client ?? container.read(dockerClientProvider);
+    if (container.read(sessionProvider).streamsUsable && client != null) return client;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  return null;
+}
 
 /// What the data on screen belongs to: the session id while a transport is
 /// up, else null. It changes when a connection starts or ends, not when the
@@ -162,9 +174,26 @@ class ProviderInvalidator implements Invalidator {
   }
 }
 
+/// Keeps for the server list what [server] looks like, unless another one was
+/// chosen while [containers] were on their way.
+void _remember(ProviderContainer container, String? server, List<DockerContainer> containers) {
+  try {
+    if (server == null || container.read(sessionProvider).profile?.id != server) return;
+    container.read(lastSeenProvider.notifier).record(server, containers);
+  } on StateError {
+    // The app is closing.
+  }
+}
+
 /// The container list for the current connection.
 final containersProvider = FutureProvider<List<DockerContainer>>((ref) async {
-  return resourceClient(ref).listContainers();
+  final client = resourceClient(ref);
+  // Not the ref: it must not be used once the connection has changed.
+  final container = ref.container;
+  final asked = container.read(sessionProvider).profile?.id;
+  final containers = await client.listContainers();
+  _remember(container, asked, containers);
+  return containers;
 });
 
 /// Rich inspect for the container detail screen.

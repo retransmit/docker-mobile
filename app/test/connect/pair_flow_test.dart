@@ -11,6 +11,7 @@ import 'package:docker_mobile/src/storage/credential_store.dart';
 import 'package:docker_mobile/src/storage/profile_store.dart';
 import 'package:docker_mobile/src/storage/settings_store.dart';
 import 'package:docker_mobile/src/transport/server_identity.dart';
+import 'package:docker_mobile/src/ui/widgets/server_card.dart';
 import 'package:docker_mobile/src/ui/home_screen.dart';
 import 'package:docker_mobile/src/ui/pairing/pair_screen.dart';
 import 'package:docker_mobile/src/ui/pairing/scan_screen.dart';
@@ -90,7 +91,7 @@ void main() {
   testWidgets('scan, confirm, connected', (tester) async {
     final app = _App();
     await app.start(tester, daemons: [FakeDaemon().transport]);
-    await _tap(tester, find.byType(FloatingActionButton));
+    await _tap(tester, find.byIcon(Icons.add));
     await _tap(tester, find.text('Scan QR code'));
     app.scan('https://example.com');
     await tester.pump();
@@ -115,7 +116,7 @@ void main() {
   testWidgets('a typed code, and what is wrong with it', (tester) async {
     final app = _App();
     await app.start(tester, daemons: [FakeDaemon().transport]);
-    await _tap(tester, find.byType(FloatingActionButton));
+    await _tap(tester, find.byIcon(Icons.add));
     await _tap(tester, find.text('Enter pairing code'));
     await _tap(tester, _pairButton());
     expect(find.text('Enter the address of the agent'), findsOneWidget);
@@ -216,7 +217,7 @@ void main() {
     final app = _App();
     await app.start(tester, daemons: [FakeDaemon().transport]);
     final evil = _link.replaceFirst('nas.lan', 'evil.lan');
-    await _tap(tester, find.byType(FloatingActionButton));
+    await _tap(tester, find.byIcon(Icons.add));
     await _tap(tester, find.text('Scan QR code'));
     app.links.add(evil);
     await tester.pumpAndSettle();
@@ -254,7 +255,7 @@ void main() {
     const saved = ConnectionProfile(id: 'o', name: 'Old', kind: ConnectionKind.agent,
         agent: AgentCredentials(baseUri: 'https://nas.lan', token: 'dm1.a.b', pinnedFingerprint: 'X'));
     await app.start(tester, saved: const [saved]);
-    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.byType(PopupMenuButton<ServerMenu>));
     await _tap(tester, find.text('Pair again'));
     expect(tester.widget<TextField>(_field('Port')).controller!.text, '443');
     await _tap(tester, find.byTooltip('Scan QR code'));
@@ -265,7 +266,7 @@ void main() {
     // A code for a proxy names no agent at all: that is said as well.
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.byType(PopupMenuButton<ServerMenu>));
     await _tap(tester, find.text('Pair again'));
     await _tap(tester, find.byTooltip('Scan QR code'));
     app.scan('dockermobile://pair?v=1&c=K7QM2XPA9TRC&s=https&h=evil.lan');
@@ -378,7 +379,7 @@ void main() {
     final watcher = _old.copyWith(agent: _old.agent!.copyWith(role: AgentRole.readonly));
     await app.start(tester, saved: [watcher]);
     Future<AgentCredentials> edit(String label, String text) async {
-      await _tap(tester, find.byType(PopupMenuButton<String>));
+      await _tap(tester, find.byType(PopupMenuButton<ServerMenu>));
       await _tap(tester, find.text('Edit'));
       await tester.enterText(_field(label), text);
       await _tap(tester, find.text('Save'));
@@ -387,7 +388,7 @@ void main() {
 
     var a = await edit('Host / IP', 'other.lan');
     expect((a.baseUri, a.pinnedFingerprint, a.role), ('https://other.lan:9443', 'X', AgentRole.readonly));
-    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.byType(PopupMenuButton<ServerMenu>));
     await _tap(tester, find.text('Edit'));
     await _tap(tester, find.byType(SwitchListTile));
     await _tap(tester, find.text('Save'));
@@ -401,7 +402,7 @@ void main() {
   testWidgets('the port follows the switch until it was entered', (tester) async {
     final app = _App();
     await app.start(tester);
-    await _tap(tester, find.byType(FloatingActionButton));
+    await _tap(tester, find.byIcon(Icons.add));
     String port() => tester.widget<TextField>(_field('Port')).controller!.text;
     expect(port(), '8080');
     await _tap(tester, find.byType(SwitchListTile));

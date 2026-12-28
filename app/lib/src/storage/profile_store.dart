@@ -32,6 +32,18 @@ class ConnectionProfile {
         ConnectionKind.ssh => ssh?.host ?? '',
       };
 
+  int? get port => switch (kind) {
+        ConnectionKind.agent => host.isEmpty ? null : Uri.parse(agent!.baseUri).port,
+        ConnectionKind.tls => tls?.port,
+        ConnectionKind.ssh => ssh?.port,
+      };
+
+  /// `host:port`, an IPv6 host in brackets.
+  String get address {
+    final shown = host.contains(':') ? '[$host]' : host;
+    return port == null ? shown : '$shown:$port';
+  }
+
   ConnectionProfile copyWith({String? name, AgentCredentials? agent, TlsCredentials? tls, SshCredentials? ssh}) =>
       ConnectionProfile(
         id: id,

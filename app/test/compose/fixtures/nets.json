@@ -1,0 +1,151 @@
+{
+ "connects": [],
+ "containers": {
+  "nets-a-1": {
+   "HostConfig": {
+    "NetworkMode": "back-net"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "nets",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "a"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "back-net": {
+      "Aliases": [
+       "nets-a-1",
+       "a",
+       "x",
+       "y"
+      ],
+      "IPAMConfig": {
+       "IPv4Address": "10.97.0.5"
+      }
+     },
+     "dmout": {
+      "Aliases": [
+       "nets-a-1",
+       "a"
+      ],
+      "MacAddress": "02:42:ac:11:00:02"
+     },
+     "nets_front": {
+      "Aliases": [
+       "nets-a-1",
+       "a"
+      ]
+     }
+    }
+   }
+  },
+  "nets-b-1": {
+   "HostConfig": {
+    "NetworkMode": "back-net"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "c:service_completed_successfully:false,a:service_healthy:false",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "nets",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "b"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "back-net": {
+      "Aliases": [
+       "nets-b-1",
+       "b"
+      ]
+     }
+    }
+   }
+  },
+  "nets-c-1": {
+   "HostConfig": {
+    "NetworkMode": "container:2effc872b0dd26b334d75a69cea681c05844b2fc74efbf87a51fae043e6427c0",
+    "PidMode": "container:2effc872b0dd26b334d75a69cea681c05844b2fc74efbf87a51fae043e6427c0"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "a:service_started:true",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "nets",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "c"
+   }
+  },
+  "nets-d-1": {
+   "HostConfig": {
+    "NetworkMode": "nets_default"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "nets",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "d"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "nets_default": {
+      "Aliases": [
+       "nets-d-1",
+       "d"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "networks": {
+  "back-net": {
+   "IPAM": {
+    "Config": [
+     {
+      "Gateway": "10.97.0.1",
+      "IPRange": "10.97.0.128/25",
+      "Subnet": "10.97.0.0/24"
+     }
+    ],
+    "Driver": "default"
+   },
+   "Labels": {
+    "com.docker.compose.network": "back",
+    "com.docker.compose.project": "nets"
+   },
+   "Name": "back-net"
+  },
+  "nets_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "nets"
+   },
+   "Name": "nets_default"
+  },
+  "nets_front": {
+   "Attachable": true,
+   "Driver": "bridge",
+   "Internal": true,
+   "Labels": {
+    "com.docker.compose.network": "front",
+    "com.docker.compose.project": "nets",
+    "k": "v"
+   },
+   "Name": "nets_front",
+   "Options": {
+    "com.docker.network.bridge.name": "dmfront"
+   }
+  }
+ },
+ "volumes": {}
+}

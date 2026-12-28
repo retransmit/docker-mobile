@@ -1,0 +1,313 @@
+{
+ "connects": [],
+ "containers": {
+  "full-a-1": {
+   "Cmd": [
+    "sleep",
+    "1 2",
+    "3"
+   ],
+   "Entrypoint": [
+    "/bin/sh",
+    "-x"
+   ],
+   "Healthcheck": {
+    "Interval": 90000000000,
+    "Retries": 3,
+    "StartInterval": 500000000,
+    "StartPeriod": 3600000000000,
+    "Test": [
+     "CMD-SHELL",
+     "curl x"
+    ],
+    "Timeout": 5000000000
+   },
+   "HostConfig": {
+    "CapAdd": [
+     "CAP_NET_ADMIN",
+     "CAP_SYS_TIME"
+    ],
+    "CapDrop": [
+     "ALL"
+    ],
+    "Devices": [
+     {
+      "CgroupPermissions": "rwm",
+      "PathInContainer": "/dev/dri",
+      "PathOnHost": "/dev/dri"
+     },
+     {
+      "CgroupPermissions": "r",
+      "PathInContainer": "/dev/y",
+      "PathOnHost": "/dev/x"
+     },
+     {
+      "CgroupPermissions": "rwm",
+      "PathInContainer": "/dev/z",
+      "PathOnHost": "/dev/z"
+     }
+    ],
+    "Dns": [
+     "1.1.1.1"
+    ],
+    "ExtraHosts": [
+     "g:host-gateway",
+     "h:1.2.3.4"
+    ],
+    "GroupAdd": [
+     "audio",
+     "10"
+    ],
+    "Init": true,
+    "IpcMode": "private",
+    "LogConfig": {
+     "Config": {
+      "max-file": "3",
+      "max-size": "10m"
+     },
+     "Type": "json-file"
+    },
+    "Memory": 1610612736,
+    "NanoCpus": 500000000,
+    "NetworkMode": "full_default",
+    "PidMode": "host",
+    "Privileged": true,
+    "ReadonlyRootfs": true,
+    "RestartPolicy": {
+     "MaximumRetryCount": 3,
+     "Name": "on-failure"
+    },
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "ShmSize": 67108864,
+    "Sysctls": {
+     "net.core.somaxconn": "1024"
+    },
+    "Tmpfs": {
+     "/run": "",
+     "/tmp": "size=1m,mode=1777"
+    },
+    "Ulimits": [
+     {
+      "Hard": 500,
+      "Name": "nproc",
+      "Soft": 500
+     },
+     {
+      "Hard": 2048,
+      "Name": "nofile",
+      "Soft": 1024
+     }
+    ]
+   },
+   "Hostname": "ha",
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "full",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "a",
+    "x": "1",
+    "y": "true",
+    "z": ""
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "full_default": {
+      "Aliases": [
+       "full-a-1",
+       "a"
+      ]
+     }
+    }
+   },
+   "OpenStdin": true,
+   "StopSignal": "SIGINT",
+   "StopTimeout": 60,
+   "Tty": true,
+   "User": "1000:1000",
+   "WorkingDir": "/w"
+  },
+  "full-b-1": {
+   "ExposedPorts": {
+    "80/tcp": {},
+    "81/tcp": {},
+    "82/tcp": {}
+   },
+   "Healthcheck": {
+    "Test": [
+     "CMD",
+     "curl",
+     "x"
+    ]
+   },
+   "HostConfig": {
+    "Binds": [
+     "full_v:/v:rw",
+     "/tmp/stack/q:/q:ro"
+    ],
+    "Dns": [
+     "1.1.1.1",
+     "8.8.8.8"
+    ],
+    "ExtraHosts": [
+     "h:1.2.3.4"
+    ],
+    "Memory": 268435456,
+    "Mounts": [
+     {
+      "BindOptions": {
+       "CreateMountpoint": true,
+       "Propagation": "rslave"
+      },
+      "Source": "/p",
+      "Target": "/p",
+      "Type": "bind"
+     },
+     {
+      "Source": "full_v",
+      "Target": "/v2",
+      "Type": "volume",
+      "VolumeOptions": {
+       "NoCopy": true
+      }
+     },
+     {
+      "Target": "/anon",
+      "Type": "volume"
+     },
+     {
+      "Target": "/t",
+      "TmpfsOptions": {
+       "Mode": 493,
+       "SizeBytes": 1048576
+      },
+      "Type": "tmpfs"
+     }
+    ],
+    "NanoCpus": 250000000,
+    "NetworkMode": "full_default",
+    "PidsLimit": 100,
+    "PortBindings": {
+     "80/tcp": [
+      {
+       "HostIp": "127.0.0.1",
+       "HostPort": "8081"
+      }
+     ],
+     "81/tcp": [
+      {
+       "HostPort": "8082"
+      }
+     ],
+     "82/tcp": [
+      {}
+     ]
+    },
+    "RestartPolicy": {
+     "Name": "always"
+    },
+    "Sysctls": {
+     "net.core.somaxconn": "1024"
+    },
+    "Tmpfs": {
+     "/run": ""
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "full",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "b"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "full_default": {
+      "Aliases": [
+       "full-b-1",
+       "b"
+      ]
+     }
+    }
+   }
+  },
+  "full-c-1": {
+   "Healthcheck": {
+    "Test": [
+     "NONE"
+    ]
+   },
+   "HostConfig": {
+    "IpcMode": "shareable",
+    "Memory": 10485760,
+    "NetworkMode": "host",
+    "RestartPolicy": {
+     "Name": "no"
+    },
+    "ShmSize": 67108864
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "full",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "c"
+   }
+  },
+  "full-d-1": {
+   "Cmd": [],
+   "Entrypoint": [],
+   "Healthcheck": {
+    "Test": [
+     "CMD-SHELL",
+     "NONE"
+    ]
+   },
+   "HostConfig": {
+    "NetworkMode": "none"
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "full",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "d"
+   }
+  }
+ },
+ "networks": {
+  "full_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "full"
+   },
+   "Name": "full_default"
+  }
+ },
+ "volumes": {
+  "full_v": {
+   "Driver": "local",
+   "DriverOpts": {
+    "device": "tmpfs",
+    "o": "size=1m",
+    "type": "tmpfs"
+   },
+   "Labels": {
+    "com.docker.compose.project": "full",
+    "com.docker.compose.volume": "v",
+    "q": "1"
+   },
+   "Name": "full_v"
+  }
+ }
+}

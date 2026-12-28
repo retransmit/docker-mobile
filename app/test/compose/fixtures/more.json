@@ -1,0 +1,130 @@
+{
+ "connects": [],
+ "containers": {
+  "more-a-1": {
+   "Cmd": [
+    "sh",
+    "-c",
+    "printf 'a\nb\tc\\d'",
+    "x\ny",
+    "p\\nq",
+    "`b c`"
+   ],
+   "Env": [
+    "PGID=1000",
+    "C=q",
+    "PUID=1000",
+    "N5=1e+20",
+    "OWN=q",
+    "N3=1.234567895e+08",
+    "N2=1e+100",
+    "N1=1e-05",
+    "F=1.5",
+    "S1=0644",
+    "N4=1e+21",
+    "B=xq",
+    "T=true"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {},
+    "81/tcp": {}
+   },
+   "Healthcheck": {
+    "Retries": 3,
+    "Test": [
+     "CMD-SHELL",
+     "true"
+    ]
+   },
+   "HostConfig": {
+    "Binds": [
+     "more_bound:/b:rw"
+    ],
+    "Init": true,
+    "Mounts": [
+     {
+      "Source": "more_vol",
+      "Target": "/v",
+      "Type": "volume",
+      "VolumeOptions": {
+       "NoCopy": true
+      }
+     },
+     {
+      "Target": "/t",
+      "TmpfsOptions": {
+       "Mode": 1023
+      },
+      "Type": "tmpfs"
+     }
+    ],
+    "NetworkMode": "more_default",
+    "PortBindings": {
+     "80/tcp": [
+      {
+       "HostPort": "0"
+      }
+     ],
+     "81/tcp": [
+      {
+       "HostPort": "0"
+      }
+     ]
+    }
+   },
+   "Image": "alpine:3.20",
+   "Labels": {
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "more",
+    "com.docker.compose.project.working_dir": "/tmp/stack",
+    "com.docker.compose.service": "a",
+    "p": "1000",
+    "w": "true"
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {
+     "more_default": {
+      "Aliases": [
+       "more-a-1",
+       "a"
+      ]
+     }
+    }
+   },
+   "User": "1000"
+  }
+ },
+ "networks": {
+  "more_default": {
+   "Labels": {
+    "com.docker.compose.network": "default",
+    "com.docker.compose.project": "more"
+   },
+   "Name": "more_default"
+  }
+ },
+ "volumes": {
+  "more_bound": {
+   "Driver": "local",
+   "DriverOpts": {
+    "device": "./data",
+    "o": "bind,ro",
+    "type": "none"
+   },
+   "Labels": {
+    "com.docker.compose.project": "more",
+    "com.docker.compose.volume": "bound"
+   },
+   "Name": "more_bound"
+  },
+  "more_vol": {
+   "Labels": {
+    "com.docker.compose.project": "more",
+    "com.docker.compose.volume": "vol"
+   },
+   "Name": "more_vol"
+  }
+ }
+}
