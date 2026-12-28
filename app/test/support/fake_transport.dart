@@ -87,6 +87,9 @@ class FakeTransport implements Transport {
       _rules.add(_Rule('GET', path, respond: respond));
   void onPost(Pattern path, http.Response Function(RecordedCall) respond) =>
       _rules.add(_Rule('POST', path, respond: respond));
+  /// The body of an upload is read to its end first and is the body of the call.
+  void onPut(Pattern path, http.Response Function(RecordedCall) respond) =>
+      _rules.add(_Rule('PUT', path, respond: respond));
   void onDelete(Pattern path, http.Response Function(RecordedCall) respond) =>
       _rules.add(_Rule('DELETE', path, respond: respond));
   void onStream(Pattern path, Stream<List<int>> Function(RecordedCall) stream) =>
@@ -144,6 +147,17 @@ class FakeTransport implements Transport {
   Future<http.Response> post(String path,
           {Map<String, String>? query, Object? body, Map<String, String>? headers}) =>
       _buffered('POST', path, query, body, headers);
+
+  @override
+  Future<http.Response> put(String path,
+      {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) async {
+    final bytes = <int>[];
+    await for (final chunk in body) {
+      bytes.addAll(chunk);
+    }
+    if (bytes.length != length) throw StateError('fake: $length bytes were promised, ${bytes.length} came');
+    return _buffered('PUT', path, query, bytes, null);
+  }
 
   @override
   Future<http.Response> delete(String path, {Map<String, String>? query}) =>

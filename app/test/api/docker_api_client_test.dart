@@ -276,6 +276,10 @@ void main() {
 /// erroring stream, which no FakeTransport rule can do.
 class _SyncThrowingTransport implements Transport {
   @override
+  Future<http.Response> put(String path,
+          {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) =>
+      throw StateError('x');
+  @override
   Stream<List<int>> stream(String path, {Map<String, String>? query}) => throw StateError('boom');
 
   @override

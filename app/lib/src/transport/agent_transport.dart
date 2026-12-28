@@ -10,6 +10,7 @@ import '../api/docker_error.dart';
 import 'server_identity.dart';
 import 'timeouts.dart';
 import 'transport.dart';
+import 'upload.dart';
 
 /// Talks to the docker-mobile agent over HTTP(S) with a bearer token.
 class AgentTransport implements Transport {
@@ -134,6 +135,12 @@ class AgentTransport implements Transport {
     }
     return _client.post(uri, headers: h, body: encoded);
   }
+
+  @override
+  Future<http.Response> put(String path,
+      {Map<String, String>? query, required Stream<List<int>> body, required int length, Future<void>? cancel}) =>
+      uploadHttp(_client, baseUri.replace(path: path, queryParameters: query),
+          body: body, length: length, headers: {'Authorization': 'Bearer $token'}, cancel: cancel);
 
   @override
   Future<http.Response> delete(String path, {Map<String, String>? query}) {

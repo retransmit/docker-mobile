@@ -14,8 +14,15 @@ class Duplex {
   final Stream<List<int>> input;
   final void Function(List<int>) add;
   final Future<void> Function() close;
-  Duplex({required this.input, required this.add, required this.close});
+
+  /// Sends a stream only as fast as the other side takes it.
+  final Future<void> Function(Stream<List<int>> bytes) addStream;
+  Duplex({required this.input, required this.add, required this.close, Future<void> Function(Stream<List<int>> bytes)? addStream})
+      : addStream = addStream ?? ((bytes) => bytes.forEach(add));
 }
+
+Future<void> _addTo(SSHSession session, Stream<List<int>> bytes) =>
+    session.stdin.addStream(bytes.map((b) => b is Uint8List ? b : Uint8List.fromList(b)));
 
 /// Called with the presented host-key fingerprint; returns true to trust it.
 typedef HostKeyVerifier = bool Function(String presentedFingerprint);
@@ -45,6 +52,7 @@ class SshDaemonConnection {
     return Duplex(
       input: session.stdout,
       add: (bytes) => session.stdin.add(Uint8List.fromList(bytes)),
+      addStream: (bytes) => _addTo(session, bytes),
       close: () async {
         session.close();
         client.close();
@@ -181,6 +189,7 @@ class RealSshConnection implements SshConnection {
     return Duplex(
       input: session.stdout,
       add: (bytes) => session.stdin.add(Uint8List.fromList(bytes)),
+      addStream: (bytes) => _addTo(session, bytes),
       close: () async => session.close(),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -200,6 +201,57 @@ class DockerApiClient {
       throw DockerError.fromResponse(resp.statusCode, resp.body);
     }
     return ExecInspect.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  /// Runs [cmd] and gives what it writes and how it ended. Without a terminal,
+  /// so that no byte of the output is changed.
+  Future<({List<int> out, String err, int code})> runCommand(String containerId, List<String> cmd,
+      {Duration timeout = const Duration(seconds: 30), int most = 4 << 20}) async {
+    final resp = await _post('/containers/$containerId/exec',
+        body: {'AttachStdout': true, 'AttachStderr': true, 'Tty': false, 'Cmd': cmd});
+    if (resp.statusCode != 201) throw DockerError.fromResponse(resp.statusCode, resp.body);
+    final id = (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
+    final out = BytesBuilder(), err = BytesBuilder();
+    final done = Completer<void>();
+    final sub = decodeStdcopy(_postStream('/exec/$id/start', body: {'Detach': false, 'Tty': false})).listen(
+      (chunk) {
+        final into = chunk.source == LogStream.stderr ? err : out;
+        if (into.length < most) into.add(chunk.bytes);
+      },
+      onError: (Object e) {
+        if (!done.isCompleted) done.completeError(DockerError.wrap(e));
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+    );
+    try {
+      await done.future.timeout(timeout);
+    } on TimeoutException catch (e) {
+      throw DockerError.fromException(e);
+    } finally {
+      unawaited(sub.cancel());
+    }
+    final code = (await inspectExec(id)).exitCode;
+    return (out: out.takeBytes(), err: utf8.decode(err.takeBytes(), allowMalformed: true).trim(), code: code ?? -1);
+  }
+
+  /// The archive Docker makes of a file or a folder, as it comes.
+  Stream<List<int>> readArchive(String containerId, String path) =>
+      _stream('/containers/$containerId/archive', query: {'path': path});
+
+  /// Unpacks [tar] into the folder [path]. A folder never takes the place of
+  /// a file by it, nor the other way round.
+  Future<void> writeArchive(String containerId, String path,
+      {required Stream<List<int>> tar, required int length, Future<void>? cancel}) async {
+    final http.Response resp;
+    try {
+      resp = await transport.put(_p('/containers/$containerId/archive'),
+          query: {'path': path, 'noOverwriteDirNonDir': 'true'}, body: tar, length: length, cancel: cancel);
+    } catch (e, st) {
+      Error.throwWithStackTrace(DockerError.wrap(e), st);
+    }
+    _ensure(resp, ok: const {200});
   }
 
   void _ensure(http.Response resp, {Set<int> ok = const {204}}) {
