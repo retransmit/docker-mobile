@@ -27,6 +27,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('New container'));
+    await tester.pumpAndSettle();
     expect(find.byType(CreateContainerScreen), findsOneWidget);
   });
 

@@ -10,9 +10,9 @@ import '../state/update_check.dart';
 import '../state/update_notifier.dart';
 import '../update/unfinished.dart';
 import 'container_detail_screen.dart';
-import 'create_container_screen.dart';
 import 'update_screen.dart';
 import 'widgets/container_row.dart';
+import 'widgets/create_sheet.dart';
 import 'widgets/container_sheet.dart';
 import 'widgets/error_view.dart';
 import 'widgets/list_search.dart';
@@ -93,9 +93,7 @@ class _ContainersScreenState extends ConsumerState<ContainersScreen> {
       ),
       floatingActionButton: WriteGate(child: FloatingActionButton(
         tooltip: 'Create container',
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const CreateContainerScreen()),
-        ),
+        onPressed: () => showCreateSheet(context),
         child: const Icon(Icons.add),
       )),
       body: AnimatedSwitcher(
