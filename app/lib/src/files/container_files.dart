@@ -135,11 +135,13 @@ const _placeScript = r'''
 umask 077
 cd -- "$1" || exit 47
 [ -d "$3" ] && exit 48
+[ -f "$2" ] && [ ! -L "$2" ] || exit 50
 if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
 if [ "$4" != into ]; then mv -f -- "$2" "$3" 2>/dev/null && exit 0; fi
 [ -f "$3" ] && [ ! -L "$3" ] || exit 50
 rm -f -- "$2.old"
 (set -C; cat < "$3" > "$2.old") || { rm -f -- "$2.old"; exit 50; }
+[ ! -L "$2" ] && [ ! -L "$3" ] || { rm -f -- "$2.old"; exit 50; }
 if cat < "$2" > "$3"; then rm -f -- "$2" "$2.old"; exit 0; fi
 if cat < "$2.old" > "$3"; then rm -f -- "$2.old"; exit 50; fi
 exit 51
