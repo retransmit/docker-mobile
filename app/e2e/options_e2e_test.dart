@@ -1,0 +1,270 @@
+// Networks, limits and files of real containers on a real Docker daemon,
+// through an agent. Not part of `flutter test`; see `options.sh`.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:docker_mobile/src/api/docker_api_client.dart';
+import 'package:docker_mobile/src/api/models/container_detail.dart';
+import 'package:docker_mobile/src/files/container_files.dart';
+import 'package:docker_mobile/src/files/listing.dart';
+import 'package:docker_mobile/src/files/tar.dart';
+import 'package:docker_mobile/src/session/transport_factory.dart';
+import 'package:docker_mobile/src/state/container_limits.dart';
+import 'package:docker_mobile/src/state/container_networks.dart';
+import 'package:docker_mobile/src/storage/credential_store.dart';
+import 'package:docker_mobile/src/storage/profile_store.dart';
+import 'package:docker_mobile/src/transport/transport.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final _env = Platform.environment;
+final _docker = (_env['E2E_DOCKER'] ?? 'docker').split(' ');
+const _mb = 1024 * 1024;
+
+Future<String> docker(List<String> args, {String? input}) async {
+  final p = await Process.start(_docker.first, [..._docker.skip(1), ...args]);
+  final out = p.stdout.transform(const Utf8Decoder(allowMalformed: true)).join();
+  final err = p.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
+  if (input != null) p.stdin.write(input);
+  await p.stdin.close();
+  if (await p.exitCode != 0) fail('docker ${args.join(' ')}: ${await out}${await err}');
+  return (await out).replaceAll('\x00', '').trim();
+}
+
+/// Runs a script in a container; it goes in by stdin, past every shell between.
+Future<String> inside(String name, String script) => docker(['exec', '-i', name, 'sh', '-s'], input: script);
+
+late Transport agent;
+late DockerApiClient client;
+
+Future<ContainerDetail> detail(String id) => client.inspectContainerDetail(id);
+
+Stream<List<int>> _bytes(int size) async* {
+  final piece = List.generate(64 * 1024, (i) => i % 251);
+  for (var left = size; left > 0; left -= piece.length) {
+    yield left >= piece.length ? piece : piece.sublist(0, left);
+  }
+}
+
+void main() {
+  setUp(() async {
+    final factory = TransportFactory(sshConnectionFactory: (_) => throw UnimplementedError());
+    agent = (await factory.build(ConnectionProfile(
+            id: '1', name: 'e2e', kind: ConnectionKind.agent,
+            agent: AgentCredentials(baseUri: 'http://127.0.0.1:${_env['E2E_PORT'] ?? '18474'}', token: _env['E2E_TOKEN']!))))
+        .transport;
+    client = DockerApiClient(agent);
+    addTearDown(agent.close);
+  });
+
+  group('files in', () {
+    for (final image in ['busybox:1.37', 'alpine:3.20', 'debian:12-slim']) {
+      final name = 'dma-e2e-files-${image.split(':').first}';
+      test(image, () async {
+        await docker(['run', '-d', '--name', name, '-u', '1234', '-v', 'dma-e2e-vol-$name:/vol', image, 'sleep', '9999']);
+        await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: r'''
+mkdir -p /t/sub '/t/a folder' /t/.hidden /t/empty /t/many
+cd /t
+echo hello > 'a b.txt'; echo quote > "it's \"q\".txt"; echo dash > ./-n; echo star > '*'; printf x > 'line
+break'; echo dots > ..dots
+printf 'x' > "$(printf 'bad\377name')"; echo umlaut > ünï.txt
+ln -s 'a b.txt' link; ln -s sub linkdir; ln -s /nowhere broken; ln -s ../t/link link2; ln -s circle2 circle; ln -s circle circle2
+mkfifo pipe; echo secret > root.txt; chmod 600 root.txt; chown 5:6 'a b.txt'; chmod 640 'a b.txt'; touch -t 202001020304 'a b.txt'
+printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1)); done
+''');
+        final folder = await readFolder(client, name, '/t');
+        final by = {for (final e in folder.entries) e.name: e};
+        expect(by.keys, containsAll(['sub', 'a folder', '.hidden', 'a b.txt', 'it\'s "q".txt', '-n', '*', 'line\nbreak', '..dots', 'ünï.txt', 'link', 'pipe']));
+        expect(folder.entries.length, 22);
+        expect((by['a b.txt']!.kind, by['a b.txt']!.size, by['a b.txt']!.uid, by['a b.txt']!.gid, by['a b.txt']!.mode), (FileKind.file, 6, 5, 6, 0x1a0));
+        expect(by['a b.txt']!.changed!.toUtc(), DateTime.utc(2020, 1, 2, 3, 4));
+        expect((by['link']!.kind, by['link']!.target), (FileKind.file, 'a b.txt'));
+        expect((by['linkdir']!.kind, by['broken']!.kind, by['pipe']!.kind), (FileKind.folder, FileKind.link, FileKind.other));
+        expect(folder.entries.where((e) => e.unreadableName), hasLength(1));
+        expect(folder.entries.first.kind, FileKind.folder);
+
+        expect((await readFolder(client, name, '/t/empty')).entries, isEmpty);
+        final many = await readFolder(client, name, '/t/many');
+        expect((many.entries.length, many.more), (kMostEntries, true));
+        for (final (path, problem) in [('/nope', FolderProblem.notFound), ('/t/-n', FolderProblem.notAFolder), (r'/t/$(reboot); echo', FolderProblem.notFound)]) {
+          await expectLater(readFolder(client, name, path), throwsA(isA<FolderException>().having((e) => e.problem, 'problem', problem)));
+        }
+
+        // The slow way, for a container without stat.
+        final plain = await client.runCommand(name, listCommand('/t', details: false), user: '0');
+        final again = parseListing(plain.out)!;
+        expect({for (final e in again.entries) e.name: e.kind}, {for (final e in folder.entries) e.name: e.kind});
+
+        expect((await readText(client, name, '/t/link2') as ShownText).text, 'hello\n');
+        expect((await readText(client, name, '/t/root.txt') as ShownText).text, 'secret\n');
+        expect((await readText(client, name, '/t/line\nbreak') as ShownText).text, 'x');
+        expect(await readText(client, name, '/t/binary'), isA<NotShown>());
+        expect(await readText(client, name, '/t/sub'), isA<NotShown>());
+        await expectLater(readText(client, name, '/t/circle'), throwsA(isA<Exception>()));
+        await expectLater(readText(client, name, '/t/none'), throwsA(isA<DockerError>().having((e) => e.statusCode, 'status', 404)));
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+
+    test('a container without a shell, and one that is not running', () async {
+      const name = 'dma-e2e-noshell';
+      await docker(['run', '-d', '--name', name, _env['E2E_AGENT_IMAGE'] ?? 'ghcr.io/retransmit/docker-mobile-agent:0.1.0', '--insecure-http']);
+      await expectLater(readFolder(client, name, '/'), throwsA(isA<FolderException>().having((e) => e.problem, 'problem', FolderProblem.noShell)));
+      expect(await readText(client, name, '/etc/hosts'), isA<ShownText>());
+      await docker(['stop', '-t', '1', name]);
+      expect(await readText(client, name, '/etc/hosts'), isA<ShownText>());
+      await expectLater(readFolder(client, name, '/'), throwsA(isA<DockerError>().having((e) => e.statusCode, 'status', 409)));
+    });
+
+    test('there and back: 50 MB, a long name, an owner, and one that is stopped', () async {
+      const name = 'dma-e2e-files-busybox';
+      const size = 50 * _mb + 17;
+      final file = 'ä long ${'n' * 120}.bin';
+      await client.writeArchive(name, '/t',
+          tar: tarOf(name: file, size: size, content: _bytes(size), mode: 0x1a0, uid: 5, gid: 6, changed: DateTime.utc(2021, 2, 3)),
+          length: tarLength(file, size));
+      expect(await docker(['exec', name, 'stat', '-c', '%s %u %g %a %Y', '/t/$file']), '$size 5 6 640 1612310400');
+      final (_, entry) = await openFile(client, name, '/t/$file');
+      expect(entry.size, size);
+      var got = 0;
+      final want = StreamIterator(_bytes(size).expand((c) => c));
+      await for (final chunk in entry.content) {
+        got += chunk.length;
+        // Every byte would take a minute; the first of each piece tells enough.
+        if (got < 200000) {
+          for (final b in chunk) {
+            await want.moveNext();
+            expect(b, want.current);
+          }
+        }
+      }
+      expect(got, size);
+      final whole = await wholeArchive(client.readArchive(name, '/t/sub')).fold<int>(0, (a, b) => a + b.length);
+      expect(whole % 512, 0);
+
+      final stop = Completer<void>();
+      Stream<List<int>> slow() async* {
+        await for (final c in _bytes(size)) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          yield c;
+        }
+      }
+
+      final put = client.writeArchive(name, '/t',
+          tar: tarOf(name: 'half.bin', size: size, content: slow(), changed: DateTime.utc(2021)), length: tarLength('half.bin', size), cancel: stop.future);
+      final failed = expectLater(put, throwsA(isA<DockerError>()));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      stop.complete();
+      await failed;
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    for (final name in ['dma-e2e-files-busybox', 'dma-e2e-files-alpine', 'dma-e2e-files-debian']) {
+      test('an upload takes the place of the old file only when it is whole, in $name', () async {
+        const file = "-it's \"new\" ü.txt";
+        Future<void> send(List<int> content, {bool cut = false}) async {
+          final part = partName(file);
+          Stream<List<int>> body() async* {
+            yield content.sublist(0, content.length ~/ 2);
+            if (cut) throw const FormatException('cut');
+            yield content.sublist(content.length ~/ 2);
+          }
+
+          await client.writeArchive(name, '/t',
+              tar: tarOf(name: part, size: content.length, content: body(), mode: 0x1a0, uid: 5, gid: 6, changed: DateTime.utc(2021)),
+              length: tarLength(part, content.length));
+          await placeUpload(client, name, '/t', file);
+        }
+
+        await send(utf8.encode('first'));
+        await send(utf8.encode('second!'));
+        await expectLater(send(utf8.encode('third, but cut off'), cut: true), throwsA(anything));
+        expect((await readText(client, name, '/t/$file') as ShownText).text, 'second!');
+        await removePart(client, name, '/t', file);
+        final folder = await readFolder(client, name, '/t');
+        expect(folder.entries.where((e) => e.name.contains('upload-part')), isEmpty);
+        final e = folder.entries.singleWhere((e) => e.name == file);
+        expect((e.uid, e.gid, e.mode), (5, 6, 0x1a0));
+
+        // Somebody made a folder of that name in the meantime.
+        await client.writeArchive(name, '/t',
+            tar: tarOf(name: partName('sub'), size: 1, content: Stream.value([1]), changed: DateTime.utc(2021)), length: tarLength(partName('sub'), 1));
+        await expectLater(placeUpload(client, name, '/t', 'sub'), throwsA(isA<FileProblem>()));
+        expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
+      });
+    }
+
+    test('a file that is mounted by itself is written to, not replaced', () async {
+      const name = 'dma-e2e-mounted';
+      await docker(['run', '--rm', '-v', 'dma-e2e-one-file:/v', 'busybox:1.37', 'sh', '-c', 'echo old > /v/conf']);
+      final at = await docker(['volume', 'inspect', '-f', '{{.Mountpoint}}', 'dma-e2e-one-file']);
+      await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
+      await client.writeArchive(name, '/etc',
+          tar: tarOf(name: partName('conf'), size: 3, content: Stream.value(utf8.encode('new')), changed: DateTime.utc(2021)), length: tarLength(partName('conf'), 3));
+      await placeUpload(client, name, '/etc', 'conf');
+      expect((await readText(client, name, '/etc/conf') as ShownText).text, 'new');
+      expect(await docker(['run', '--rm', '-v', 'dma-e2e-one-file:/v', 'busybox:1.37', 'cat', '/v/conf']), 'new');
+    });
+
+    test('Docker does not put a file in the place of a folder', () async {
+      await expectLater(
+          client.writeArchive('dma-e2e-files-busybox', '/t',
+              tar: tarOf(name: 'sub', size: 1, content: Stream.value([1]), changed: DateTime.utc(2021)), length: tarLength('sub', 1)),
+          throwsA(isA<DockerError>()));
+      expect(await docker(['exec', 'dma-e2e-files-busybox', 'stat', '-c', '%F', '/t/sub']), 'directory');
+    });
+  });
+
+  test('networks: joined with a name and an address, and left', () async {
+    const name = 'dma-e2e-net';
+    await docker(['network', 'create', '--subnet', '10.231.79.0/24', 'dma-e2e-one']);
+    await docker(['network', 'create', 'dma-e2e-two']);
+    await docker(['run', '-d', '--name', name, '--network', 'dma-e2e-two', 'busybox:1.37', 'sleep', '9999']);
+    final networks = await client.listNetworks();
+    final one = joinable(networks, await detail(name)).singleWhere((n) => n.name == 'dma-e2e-one');
+    expect(joinable(networks, await detail(name)).map((n) => n.name), isNot(contains('dma-e2e-two')));
+    await client.connectNetwork(one.id, name, endpointFor(alias: 'cache', address: '10.231.79.9'));
+    var c = await detail(name);
+    final on = c.attached.singleWhere((n) => n.name == 'dma-e2e-one');
+    expect([...on.addresses, ...on.aliases], ['10.231.79.9', 'cache']);
+    await expectLater(client.connectNetwork(one.id, name, const {}), throwsA(isA<DockerError>()));
+    for (final n in c.attached) {
+      await client.disconnectNetwork(n.id, name);
+    }
+    c = await detail(name);
+    expect(c.attached, isEmpty);
+    expect(whyNotNetworks(c), isNull);
+    for (final n in joinable(networks, c).where((n) => n.name == 'bridge')) {
+      await client.connectNetwork(n.id, name, const {});
+    }
+    expect((await detail(name)).networks, ['bridge']);
+  });
+
+  test('limits: set, raised, lowered, as far as they go', () async {
+    const name = 'dma-e2e-limits';
+    await docker(['run', '-d', '--name', name, 'busybox:1.37', 'sleep', '9999']);
+    final info = await client.getInfo();
+    final server = (memory: info.memTotal, cpus: info.ncpu);
+    Future<ContainerLimits> change(ContainerLimits to) async {
+      expect(whyNotLimits(to, server), isNull);
+      await client.updateContainer(name, updateFor(from: (await detail(name)).limits, to: to, server: server));
+      return (await detail(name)).limits;
+    }
+
+    Future<String> cgroup(String file) => docker(['exec', name, 'cat', '/sys/fs/cgroup/$file']);
+    var l = await change(const ContainerLimits(memory: 64 * _mb, nanoCpus: 500000000, pids: 50, restart: 'on-failure', retries: 3));
+    expect((l.memory, l.memorySwap, l.nanoCpus, l.pids, l.restart, l.retries), (64 * _mb, 128 * _mb, 500000000, 50, 'on-failure', 3));
+    expect((await cgroup('memory.max'), await cgroup('cpu.max'), await cgroup('pids.max')), ('${64 * _mb}', '50000 100000', '50'));
+    l = await change(const ContainerLimits(memory: 200 * _mb, nanoCpus: 500000000, pids: 50));
+    expect((l.memory, l.memorySwap, l.restart), (200 * _mb, 264 * _mb, 'no'));
+    l = await change(const ContainerLimits(memory: 32 * _mb, nanoCpus: 1000000000));
+    expect((l.memory, l.pids), (32 * _mb, null));
+    expect(await cgroup('pids.max'), 'max');
+    l = await change(const ContainerLimits());
+    expect((l.memory, l.nanoCpus), (server.memory, server.cpus * 1000000000));
+
+    await docker(['run', '-d', '--name', '$name-quota', '--cpu-quota', '50000', '--cpu-period', '50000', 'busybox:1.37', 'sleep', '9999']);
+    final from = (await detail('$name-quota')).limits;
+    expect(from.nanoCpus, 1000000000);
+    await client.updateContainer('$name-quota', updateFor(from: from, to: const ContainerLimits(nanoCpus: 500000000), server: server));
+    expect((await detail('$name-quota')).limits.nanoCpus, 500000000);
+  });
+}
