@@ -228,7 +228,7 @@ class TransferNotifier extends StateNotifier<Transfer?> {
               name: kPart,
               size: size,
               // Root alone, until it is in its place.
-              mode: at.isSafe ? 0x180 : old?.mode ?? 0x1a4,
+              mode: at.isSafe || old != null && old.mode == null ? 0x180 : (old?.mode ?? 0x1a4) & 0x1ff,
               uid: at.uid,
               gid: at.gid,
               changed: DateTime.now(),

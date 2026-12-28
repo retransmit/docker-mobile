@@ -257,6 +257,14 @@ rm -rf /open /root/part /root/conf /root/new; mkdir -m 777 /open; echo old > /op
           expect(await docker(['exec', '-u', '0', name, 'sh', '-c', 'cat /open/conf; ls -A /open']), 'mine\nconf', reason: link);
         }
 
+        // Taking away what is left must not reach through a link either.
+        await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+rm -rf /open; mkdir -m 777 /open; mkdir -m 700 $at; echo mine > $at/part; ln -s /root $at/out
+''');
+        final left = await docker(['exec', '-u', '0', name, 'sh', '-c', 'cd $at; set -- \$(ls -di .) \$(ls -ldn .); echo "\$1 \$3 \$5 \$6 safe"']);
+        await removeStage(client, name, '/open', Stage('.upload-x', left), 'guarded').catchError((_) {});
+        expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded');
+
         // The same while the folder is being made: then there is no upload.
         for (final MapEntry(key: what, value: swap) in swaps.entries.where((s) => s.key.startsWith('the folder'))) {
           await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
@@ -265,7 +273,8 @@ rm -rf /open; mkdir -m 777 /open; echo evil > /open/theirs; chown 1234 /open/the
           final script = stageScript.replaceFirst('go "\$2"', '$swap\ngo "\$2"');
           expect(script, isNot(stageScript));
           final run = await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x'], user: '0');
-          expect((run.code, run.out.length), (50, 0), reason: what);
+          expect(run.code, anyOf(50, 52), reason: what);
+          expect(run.out, isEmpty, reason: what);
         }
 
         // Without any special right of root it works all the same.
@@ -286,6 +295,17 @@ rm -rf /open; mkdir -m 777 /open; echo evil > /open/theirs; chown 1234 /open/the
         expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
       }, timeout: const Timeout(Duration(minutes: 2)));
     }
+
+    test('a drive that is refused is left as it was', () async {
+      const name = 'dma-e2e-files-busybox';
+      await inside(name, 'true');
+      // As if it were one of the drives that turn root into somebody else.
+      final script = stageScript.replaceFirst('case "\$3 \$5" in drwx', 'case "no \$3 \$5" in drwx');
+      expect(script, isNot(stageScript));
+      final run = await client.runCommand(name, ['sh', '-c', script, 'sh', '/t/empty', '.upload-x'], user: '0');
+      expect(run.code, 52);
+      expect((await readFolder(client, name, '/t/empty')).entries, isEmpty);
+    });
 
     test('a disk that knows no rights takes uploads too', () async {
       const name = 'dma-e2e-fat';

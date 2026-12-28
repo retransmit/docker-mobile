@@ -198,6 +198,14 @@ void main() {
     expect(d.owner[part], '0:0 600', reason: 'nobody else may read it on its way');
   });
 
+  test('a drive that cannot keep a file private gets none', () async {
+    d.stageCode = 52;
+    await n.upload('c', '/srv', [onPhone('b.txt', [9])]);
+    expect(n.state!.message, contains('Put the file there on the server'));
+    expect(d.calls.where((c) => c.method == 'PUT'), isEmpty);
+    expect(phone.reading, 0);
+  });
+
   test('the file on the phone is closed in every case', () async {
     await n.upload('c', '/srv', [onPhone('a', [1])]);
     expect(phone.reading, 0);

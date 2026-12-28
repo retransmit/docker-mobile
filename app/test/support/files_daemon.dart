@@ -22,6 +22,9 @@ class FilesDaemon extends FakeTransport {
   /// The container has no `stat`.
   bool noStat = false;
 
+  /// What making the folder of an upload ends with instead.
+  int? stageCode;
+
   /// What the script that puts an upload in place ends with instead.
   int? placeCode;
 
@@ -71,11 +74,15 @@ class FilesDaemon extends FakeTransport {
       return _frame(utf8.encode('OCI runtime exec failed: exec: "sh": executable file not found in \$PATH'));
     }
     if (cmd[2].contains('mkdir -m 700')) {
+      if (stageCode != null) {
+        code(stageCode!);
+        return const [];
+      }
       files['${cmd[4]}/${cmd[5]}'] = null;
       return _frame(utf8.encode('77 drwx------ 0 0 safe\n'));
     }
     if (cmd[2].contains('= "\$3" ]') && cmd[6] != '77 drwx------ 0 0 safe') throw StateError('another folder');
-    if (cmd[2].contains('rm -f part old "./out/')) {
+    if (cmd[2].contains('(cd ./out')) {
       dropped++;
       files.removeWhere((path, _) => path.startsWith('${cmd[4]}/${cmd[5]}'));
       return const [];

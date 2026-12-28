@@ -145,10 +145,11 @@ class Stage {
 /// which nobody else can enter: then a program of the container can swap
 /// nothing in there. On an ordinary disk anything else is refused.
 ///
-/// Some disks do not keep that. Which one it is says the kernel, not the
-/// folder, or somebody could pretend: `$disk` is "plain" for a USB stick or a
-/// Windows share, which know no rights at all, and "far" for NFS and FUSE,
-/// which may turn root into somebody else. It is empty for a safe folder.
+/// USB sticks and Windows shares know no rights at all, and everybody can do
+/// everything there anyway. Whether it is one of them says the kernel, not
+/// the folder, or somebody could pretend: `$disk` is "plain" then, and empty
+/// for a safe folder. A drive that turns root into somebody else has neither,
+/// and gets no uploads.
 const _go = r'''
 umask 077
 go() {
@@ -161,8 +162,7 @@ go() {
   case "$3 $5" in drwx--[-S]---*' 0') disk=; return ;; esac
   case $(stat -f -c %t . 2>/dev/null) in
     4d44 | 2011bab0 | 5346544e | 7366746e | ff534d42 | fe534d42 | 517b | 1021997) disk=plain ;;
-    6969 | 65735546) disk=far ;;
-    *) exit 50 ;;
+    *) exit 52 ;;
   esac
   id="$1 $3 $5 $6 $disk"
 }
@@ -172,8 +172,7 @@ cd -- "$1" || exit 47
 @visibleForTesting
 const stageScript = '$_go' r'''
 mkdir -m 700 "./$2" || exit 50
-go "$2"
-echo "$id"
+(go "$2"; echo "$id") || { code=$?; rmdir "./$2" 2>/dev/null; exit $code; }
 ''';
 
 /// Into the folder that was made, and no other of that name.
@@ -209,8 +208,7 @@ place() {
 }
 done_() { rm -f part old; rmdir "../$1"; exit 0; }
 if [ -n "$disk" ]; then
-  # Only a share that may keep rights has some to lose.
-  [ "$disk $5" != 'far into' ] && place "$4" && done_ "$2"
+  place "$4" && done_ "$2"
   exit 50
 fi
 if [ "$5" != into ]; then
@@ -226,7 +224,8 @@ exit 51
 ''';
 
 const _dropScript = '$_enter' r'''
-rm -f part old "./out/$4"
+rm -f part old
+(cd ./out 2>/dev/null && [ "$(pwd -P)" = "$top/$2/out" ] && rm -f "./$4")
 [ ! -d out ] || rmdir out
 rmdir "../$2"
 ''';
@@ -250,8 +249,12 @@ Future<Stage> makeStage(DockerApiClient client, String containerId, String folde
   final random = Random.secure();
   final name = '.upload-${[for (var i = 0; i < 8; i++) random.nextInt(16).toRadixString(16)].join()}';
   final run = await _script(client, containerId, stageScript, [folder, name]);
+  if (run.code == 52) {
+    throw const FileProblem('This folder is on a drive where the app cannot keep a file private while it arrives, '
+        'such as some network drives. Put the file there on the server.');
+  }
   final id = utf8.decode(run.out, allowMalformed: true).trim();
-  if (run.code != 0 || !RegExp(r'^\d+ \S+ \d+ \d+ (safe|plain|far)$').hasMatch(id)) {
+  if (run.code != 0 || !RegExp(r'^\d+ \S+ \d+ \d+ (safe|plain)$').hasMatch(id)) {
     throw FileProblem('Nothing can be put into this folder${run.err.isEmpty ? '.' : ': ${run.err}'}');
   }
   return Stage(name, id);
