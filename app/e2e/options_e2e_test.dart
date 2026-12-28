@@ -1,5 +1,6 @@
 // Networks, limits and files of real containers on a real Docker daemon,
 // through an agent. Not part of `flutter test`; see `options.sh`.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -188,6 +189,23 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
         expect(folder.entries.where((e) => e.name.contains('upload-part')), isEmpty);
         final e = folder.entries.singleWhere((e) => e.name == file);
         expect((e.uid, e.gid, e.mode), (5, 6, 0x1a0));
+
+        // Somebody in the container swaps a file for a link at the worst
+        // moment: right after it was looked at, or right after it was opened.
+        for (final swapped in ['.conf.upload-part', 'conf', '.conf.upload-part.old']) {
+          for (final (where, before) in [('before it is opened', 'exec 3<'), ('after it was opened', 'cat < \$f/4')]) {
+            await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+echo guarded > /root/guarded; chmod 600 /root/guarded
+rm -rf /open; mkdir -m 777 /open; echo theirs > /open/conf; echo mine > /open/.conf.upload-part; chmod 666 /open/conf
+''');
+            final script = placeScript.replaceFirst(before, 'ln -sf /root/guarded "/open/$swapped"\n$before');
+            expect(script, isNot(placeScript));
+            await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', './.conf.upload-part', './conf', 'into'], user: '0');
+            final why = '$swapped, $where';
+            expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
+            expect(await docker(['exec', '-u', '1234', name, 'sh', '-c', 'cat /open/conf /open/.conf* 2>/dev/null; true']), isNot(contains('guarded')), reason: why);
+          }
+        }
 
         // A link gives what it leads to.
         final linked = await wholeArchive(client.readArchive(name, await followLinks(client, name, '/t/linkdir'))).fold<int>(0, (a, b) => a + b.length);

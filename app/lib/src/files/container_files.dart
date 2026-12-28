@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../api/docker_api_client.dart';
 import 'listing.dart';
 import 'tar.dart';
@@ -131,7 +133,12 @@ String partName(String name) {
 /// be a file with passwords.
 /// `$4` is "new" when there was no such file, and "into" to keep the file
 /// with its owner and mode.
-const _placeScript = r'''
+///
+/// For the writing, the files are opened first and then looked at: whoever
+/// swaps a name for a link afterwards changes nothing any more. `/proc` says
+/// what was really opened, and opening that again leads to the same file.
+@visibleForTesting
+const placeScript = r'''
 umask 077
 cd -- "$1" || exit 47
 [ -d "$3" ] && exit 48
@@ -139,11 +146,17 @@ cd -- "$1" || exit 47
 if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
 if [ "$4" != into ]; then mv -f -- "$2" "$3" 2>/dev/null && exit 0; fi
 [ -f "$3" ] && [ ! -L "$3" ] || exit 50
+here=$(pwd -P)
+here=${here%/}
+f=/proc/$$/fd
+is() { [ "$(readlink "$f/$1")" = "$here/${2#./}" ]; }
 rm -f -- "$2.old"
-(set -C; cat < "$3" > "$2.old") || { rm -f -- "$2.old"; exit 50; }
-[ ! -L "$2" ] && [ ! -L "$3" ] || { rm -f -- "$2.old"; exit 50; }
-if cat < "$2" > "$3"; then rm -f -- "$2" "$2.old"; exit 0; fi
-if cat < "$2.old" > "$3"; then rm -f -- "$2.old"; exit 50; fi
+(set -C; : > "$2.old") || exit 50
+exec 3< "$2" 4<> "$3" 5<> "$2.old"
+is 3 "$2" && is 4 "$3" && is 5 "$2.old" || exit 50
+cat < $f/4 > $f/5 || { rm -f -- "$2.old"; exit 50; }
+if cat < $f/3 > $f/4; then rm -f -- "$2" "$2.old"; exit 0; fi
+if cat < $f/5 > $f/4; then rm -f -- "$2.old"; exit 50; fi
 exit 51
 ''';
 
@@ -159,7 +172,7 @@ enum Placing {
 Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name, {required Placing how}) async {
   final run = await client.runCommand(
       containerId,
-      ['sh', '-c', _placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }],
+      ['sh', '-c', placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }],
       user: '0', timeout: const Duration(minutes: 5));
   final why = run.err.isEmpty ? '' : '\n${run.err}';
   switch (run.code) {
@@ -181,7 +194,7 @@ Future<void> placeUpload(DockerApiClient client, String containerId, String fold
 
 /// Takes away what an upload left that did not get to its end.
 Future<void> removePart(DockerApiClient client, String containerId, String folder, String name) => client.runCommand(
-    containerId, ['rm', '-f', '--', joinPath(folder, partName(name))],
+    containerId, ['rm', '-f', '--', '${joinPath(folder, partName(name))}.old', joinPath(folder, partName(name))],
     user: '0', timeout: const Duration(seconds: 10));
 
 class FileProblem implements Exception {

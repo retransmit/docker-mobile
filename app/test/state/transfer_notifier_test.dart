@@ -232,7 +232,7 @@ void main() {
     expect(phase(), TransferPhase.stopped);
     expect(d.files['/srv/old.txt'], [1, 2, 3]);
     expect(d.files.keys.where((k) => k.contains('part')), isEmpty);
-    expect(d.commands.last, ['rm', '-f', '--', '/srv/.old.txt.upload-part']);
+    expect(d.commands.last, ['rm', '-f', '--', '/srv/.old.txt.upload-part.old', '/srv/.old.txt.upload-part']);
   });
 
   test('a mistake with the second file says that the first one arrived', () async {
