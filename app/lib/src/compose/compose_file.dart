@@ -511,17 +511,21 @@ class _Reader {
     final name = _allowed(node, oldName ?? _text(map['name'], 'name') ?? (external ? key : '${_name}_$key'));
     final options = _labels(map['driver_opts']);
     final device = options['device'] ?? '', how = (options['o'] ?? '').split(',').map((o) => o.trim()).toList();
-    // Compose hands it on as it is, and Docker then does not find it.
-    if ((how.contains('bind') || how.contains('rbind')) && !device.startsWith('/')) {
-      _bad(map['driver_opts']!, 'The folder under "device" has to start with /');
+    final dirs = [
+      for (final o in how)
+        if (RegExp(r'^(lower|upper|work|data)dir\+?=').hasMatch(o)) ...o.substring(o.indexOf('=') + 1).split(':').where((d) => d.isNotEmpty),
+    ];
+    final local = const {null, '', 'local'}.contains(_text(map['driver'], 'driver'));
+    final elsewhere = const {'nfs', 'nfs4', 'cifs', 'smb3', 'tmpfs', 'overlay'}.contains(options['type']);
+    // Compose hands these on as they are. Docker does not find them, or finds
+    // something else than one would think.
+    if (local && (device.isNotEmpty && !elsewhere && !device.startsWith('/') || dirs.any((d) => !d.startsWith('/')))) {
+      _bad(map['driver_opts']!, 'The folders and devices under "driver_opts" have to start with /');
     }
     // Whatever kind of mount it is: these come from the server itself.
     final paths = [
-      if (device.startsWith('/')) _tidy(device),
-      for (final o in how)
-        if (RegExp(r'^(lower|upper|work)dir=').hasMatch(o))
-          for (final dir in o.substring(o.indexOf('=') + 1).split(':'))
-            if (dir.startsWith('/')) _tidy(dir),
+      if (device.startsWith('/') && options['type'] != 'cifs' && options['type'] != 'smb3') _tidy(device),
+      for (final dir in dirs) _tidy(dir),
     ];
     return ComposeResource(key: key, name: name, external: external, line: node.line, hostPaths: paths, body: {
       'Name': name,

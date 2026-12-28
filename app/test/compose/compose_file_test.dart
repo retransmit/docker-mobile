@@ -120,6 +120,20 @@ void main() {
     });
   }
 
+  for (final options in ['type: ext4, device: dev/sda1', 'type: none, o: bind, device: etc', 'device: etc', 'type: overlay, o: "lowerdir=etc", device: overlay', 'type: overlay, o: "lowerdir=/a:etc", device: overlay']) {
+    test('a volume with $options needs the whole path', () {
+      final file = readCompose('services: {a: {image: x}}\nvolumes: {k: {driver_opts: {$options}}}', name: 's');
+      expect(file.problems.single.text, contains('start with /'));
+    });
+  }
+
+  test('volumes in the network or in memory have no path of the server', () {
+    for (final options in ['type: nfs, o: "addr=1.2.3.4,rw", device: ":/x"', 'type: cifs, device: "//nas/x"', 'type: tmpfs, device: tmpfs']) {
+      expect(readCompose('services: {a: {image: x}}\nvolumes: {k: {driver_opts: {$options}}}', name: 's').problems, isEmpty, reason: options);
+    }
+    expect(readCompose('services: {a: {image: x}}\nvolumes: {k: {driver: other, driver_opts: {device: x}}}', name: 's').problems, isEmpty);
+  });
+
   test('nothing of the file but names is in a problem', () {
     final file = readCompose('''
 services:

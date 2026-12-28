@@ -62,7 +62,7 @@ void main() {
 
       if (stack == 'more') {
         // Compose hands "./data" on, and Docker then does not find it.
-        test('but for a bound volume that cannot work', () => expect(file.problems.single.text, contains('has to start with /')));
+        test('but for a bound volume that cannot work', () => expect(file.problems.single.text, contains('have to start with /')));
         return;
       }
       test('without a problem of the file', () => expect(file.problems, isEmpty));
@@ -190,6 +190,7 @@ void main() {
     ('type: none, o: bind, device: /etc', 'the folder /etc'),
     ('type: ext4, device: /dev/sda1', 'the device /dev/sda1'),
     ('type: none, o: "rw, bind", device: /root/.ssh', 'the folder /root/.ssh'),
+    ('type: overlay, o: "lowerdir+=/etc,upperdir=/a", device: overlay', 'the folder /etc'),
     ('type: overlay, o: "lowerdir=/,upperdir=/a", device: overlay', 'the folder /'),
   ]) {
     test('warns about a volume with $options', () {
@@ -198,7 +199,7 @@ void main() {
     });
   }
 
-  for (final path in ['/etc/shadow', '/root/.ssh', '/proc/1', '/boot/efi', '/dev/sda', '/run/systemd', '/var/run/docker', '/usr/bin', '/home/me/.ssh', '/etc/cron.d']) {
+  for (final path in ['/etc/shadow', '/root/.ssh', '/proc/1', '/boot/efi', '/dev/sda', '/run/systemd', '/var/run/docker', '/usr/bin', '/home/me/.ssh', '/etc/cron.d', '/var/spool', '/opt', '/var', '/home']) {
     test('warns about $path', () {
       expect(plan('services: {a: {image: x, volumes: ["$path:/x"]}}').warnings.join(), contains('control the whole server'));
     });

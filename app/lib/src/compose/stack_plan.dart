@@ -214,7 +214,9 @@ const _harmless = [
 
 bool _opensServer(String path) {
   bool within(String folder) => path == folder || path.startsWith('$folder/');
-  if (const {'/', '/home', '/var', '/var/lib'}.contains(path) || path.split('/').contains('.ssh')) return true;
+  // One that holds such a folder is no better.
+  bool holds(String folder) => path == '/' || folder.startsWith('$path/');
+  if (path == '/home' || _system.any(holds) || path.split('/').contains('.ssh')) return true;
   return _system.any(within) && !_harmless.any(within) && !path.startsWith('/dev/tty');
 }
 
