@@ -268,6 +268,15 @@ class DockerApiClient {
       await _post('/networks/${Uri.encodeComponent(network)}/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
       ok: const {200});
 
+  Future<void> disconnectNetwork(String network, String containerId) async => _ensure(
+      await _post('/networks/${Uri.encodeComponent(network)}/disconnect', body: {'Container': containerId}),
+      ok: const {200});
+
+  /// Changes limits and restart policy of a container as it is. What [body]
+  /// does not name stays.
+  Future<void> updateContainer(String id, Map<String, dynamic> body) async =>
+      _ensure(await _post('/containers/$id/update', body: body), ok: const {200});
+
   /// [policy] as in HostConfig: whether Docker starts the container by itself.
   Future<void> setRestartPolicy(String id, Map<String, dynamic> policy) async =>
       _ensure(await _post('/containers/$id/update', body: {'RestartPolicy': policy}), ok: const {200});
