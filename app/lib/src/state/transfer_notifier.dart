@@ -225,10 +225,7 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             tar: tarOf(
               name: partName(f.name),
               size: size,
-              // One that others may not read must not lie open meanwhile.
-              mode: old == null ? 0x1a4 : known ? old.mode! : 0x180,
-              uid: old?.uid ?? 0,
-              gid: old?.gid ?? 0,
+              mode: 0x180, // root alone, until it is in its place
               changed: DateTime.now(),
               content: reader.content.map((piece) {
                 moved += piece.length;
@@ -240,7 +237,9 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             cancel: _stop.future,
           );
           await placeUpload(client, containerId, folder, f.name,
-              how: old == null ? Placing.isNew : known ? Placing.replace : Placing.into);
+              how: old == null ? Placing.isNew : known ? Placing.replace : Placing.into,
+              owner: '${old?.uid ?? 0}:${old?.gid ?? 0}',
+              mode: old?.mode ?? 0x1a4);
         } catch (e) {
           if (e is FileProblem && e.keepPart) throw FileProblem('${f.name}: $e', keepPart: true);
           // Another way to the server may be there by now.

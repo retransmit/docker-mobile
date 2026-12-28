@@ -83,8 +83,8 @@ class FilesDaemon extends FakeTransport {
         return const [];
       }
       files[name] = files.remove(part);
-      final from = owner.remove(part)!;
-      if (cmd[7] != 'into') owner[name] = from;
+      if (owner.remove(part) != '0:0 600') throw StateError('anybody could read the part');
+      if (cmd[7] != 'into') owner[name] = '${cmd[8]} ${cmd[9]}';
       return const [];
     }
     final path = cmd[4];

@@ -170,9 +170,9 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
           }
 
           await client.writeArchive(name, '/t',
-              tar: tarOf(name: part, size: content.length, content: body(), mode: 0x1a0, uid: 5, gid: 6, changed: DateTime.utc(2021)),
+              tar: tarOf(name: part, size: content.length, content: body(), mode: 0x180, changed: DateTime.utc(2021)),
               length: tarLength(part, content.length));
-          await placeUpload(client, name, '/t', file, how: how);
+          await placeUpload(client, name, '/t', file, how: how, owner: '5:6', mode: 0x1a0);
         }
 
         await send(utf8.encode('first'), how: Placing.isNew);
@@ -192,19 +192,38 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
 
         // Somebody in the container swaps a file for a link at the worst
         // moment: right after it was looked at, or right after it was opened.
-        for (final swapped in ['.conf.upload-part', 'conf', '.conf.upload-part.old']) {
-          for (final (where, before) in [('before it is opened', 'exec 3<'), ('after it was opened', 'cat < \$f/4')]) {
-            await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+        final moments = [
+          for (final swapped in ['.conf.upload-part', 'conf', '.conf.upload-part.old'])
+            for (final (where, before) in [
+              ('before the part is opened', 'exec 3<'), ('before the others are', 'exec 4<'), ('after all are', 'cat < \$f/4'), //
+            ])
+              for (final by in ['a link', 'a file']) (swapped, where, before, by),
+        ];
+        for (final (swapped, where, before, by) in moments) {
+          await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
 echo guarded > /root/guarded; chmod 600 /root/guarded
-rm -rf /open; mkdir -m 777 /open; echo theirs > /open/conf; echo mine > /open/.conf.upload-part; chmod 666 /open/conf
+rm -rf /open; mkdir -m 777 /open; echo guarded > /open/conf; echo mine > /open/.conf.upload-part; chmod 600 /open/conf /open/.conf.upload-part
+echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
 ''');
-            final script = placeScript.replaceFirst(before, 'ln -sf /root/guarded "/open/$swapped"\n$before');
-            expect(script, isNot(placeScript));
-            await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', './.conf.upload-part', './conf', 'into'], user: '0');
-            final why = '$swapped, $where';
-            expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
-            expect(await docker(['exec', '-u', '1234', name, 'sh', '-c', 'cat /open/conf /open/.conf* 2>/dev/null; true']), isNot(contains('guarded')), reason: why);
-          }
+          final swap = by == 'a link' ? 'ln -sf /root/guarded "/open/$swapped"' : 'mv -f /open/theirs "/open/$swapped"';
+          final script = placeScript.replaceFirst(before, '$swap\n$before');
+          expect(script, isNot(placeScript));
+          await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', './.conf.upload-part', './conf', 'into', '0:0', '600'], user: '0');
+          final why = '$swapped, $where, by $by';
+          expect(await docker(['exec', '-u', '0', name, 'cat', '/root/guarded']), 'guarded', reason: why);
+          expect(await docker(['exec', '-u', '1234', name, 'sh', '-c', 'cat /open/conf /open/.conf* /open/theirs 2>/dev/null; true']), isNot(contains('guarded')), reason: why);
+          // Whoever can swap conf itself needs no upload for that.
+          if (swapped != 'conf') expect(await docker(['exec', '-u', '0', name, 'cat', '/open/conf']), isNot(contains('evil')), reason: why);
+        }
+
+        // Without any special right of root it works all the same.
+        final bare = '$name-bare';
+        await docker(['run', '-d', '--name', bare, '--cap-drop', 'ALL', '-v', '/data', await docker(['inspect', '-f', '{{.Config.Image}}', name]), 'sleep', '9999']);
+        for (final (text, how) in [('one', Placing.isNew), ('two', Placing.replace)]) {
+          await client.writeArchive(bare, '/data',
+              tar: tarOf(name: partName('x'), size: 3, content: Stream.value(utf8.encode(text)), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('x'), 3));
+          await placeUpload(client, bare, '/data', 'x', how: how);
+          expect(await docker(['exec', bare, 'sh', '-c', 'cat /data/x; stat -c " %u %a" /data/x']), '$text 0 644');
         }
 
         // A link gives what it leads to.
@@ -214,7 +233,7 @@ rm -rf /open; mkdir -m 777 /open; echo theirs > /open/conf; echo mine > /open/.c
 
         // Somebody made a folder of that name in the meantime.
         await client.writeArchive(name, '/t',
-            tar: tarOf(name: partName('sub'), size: 1, content: Stream.value([1]), changed: DateTime.utc(2021)), length: tarLength(partName('sub'), 1));
+            tar: tarOf(name: partName('sub'), size: 1, content: Stream.value([1]), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('sub'), 1));
         await expectLater(placeUpload(client, name, '/t', 'sub', how: Placing.replace), throwsA(isA<FileProblem>()));
         expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
       });
@@ -244,7 +263,7 @@ rm -rf /open; mkdir -m 777 /open; echo theirs > /open/conf; echo mine > /open/.c
       await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
       const size = 500 * 1024;
       await client.writeArchive(name, '/etc',
-          tar: tarOf(name: partName('conf'), size: size, content: _bytes(size), changed: DateTime.utc(2021)), length: tarLength(partName('conf'), size));
+          tar: tarOf(name: partName('conf'), size: size, content: _bytes(size), mode: 0x180, changed: DateTime.utc(2021)), length: tarLength(partName('conf'), size));
       await expectLater(placeUpload(client, name, '/etc', 'conf', how: Placing.replace),
           throwsA(isA<FileProblem>().having((e) => e.message, 'message', contains('What was there is as it was')).having((e) => e.keepPart, 'keepPart', isFalse)));
       expect((await readText(client, name, '/etc/conf') as ShownText).text, 'precious\n');

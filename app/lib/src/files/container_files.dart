@@ -131,6 +131,8 @@ String partName(String name) {
 /// written to; its old content is kept beside it until that is done.
 /// Others in the container must not read or bend what is on the way: it can
 /// be a file with passwords.
+/// The part comes as a file of root that nobody else may read; `$5` and
+/// `$6` are the owner and the mode it gets in its place.
 /// `$4` is "new" when there was no such file, and "into" to keep the file
 /// with its owner and mode.
 ///
@@ -144,17 +146,22 @@ cd -- "$1" || exit 47
 [ -d "$3" ] && exit 48
 [ -f "$2" ] && [ ! -L "$2" ] || exit 50
 if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
-if [ "$4" != into ]; then mv -f -- "$2" "$3" 2>/dev/null && exit 0; fi
-[ -f "$3" ] && [ ! -L "$3" ] || exit 50
 here=$(pwd -P)
 here=${here%/}
 f=/proc/$$/fd
 is() { [ "$(readlink "$f/$1")" = "$here/${2#./}" ]; }
+exec 3< "$2"
+is 3 "$2" && [ -O $f/3 ] || exit 50
+if [ "$4" != into ]; then
+  chmod "$6" $f/3 && { [ "$5" = 0:0 ] || chown "$5" $f/3; } && mv -f -- "$2" "$3" 2>/dev/null && exit 0
+fi
+[ -f "$3" ] && [ ! -L "$3" ] || exit 50
 rm -f -- "$2.old"
-(set -C; : > "$2.old") || exit 50
-exec 3< "$2" 4<> "$3" 5<> "$2.old"
-is 3 "$2" && is 4 "$3" && is 5 "$2.old" || exit 50
-cat < $f/4 > $f/5 || { rm -f -- "$2.old"; exit 50; }
+set -C
+exec 4<> "$3" 5> "$2.old"
+set +C
+is 4 "$3" && is 5 "$2.old" || exit 50
+cat < $f/4 >&5 || { rm -f -- "$2.old"; exit 50; }
 if cat < $f/3 > $f/4; then rm -f -- "$2" "$2.old"; exit 0; fi
 if cat < $f/5 > $f/4; then rm -f -- "$2.old"; exit 50; fi
 exit 51
@@ -169,10 +176,11 @@ enum Placing {
   into,
 }
 
-Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name, {required Placing how}) async {
+Future<void> placeUpload(DockerApiClient client, String containerId, String folder, String name,
+    {required Placing how, String owner = '0:0', int mode = 0x1a4}) async {
   final run = await client.runCommand(
       containerId,
-      ['sh', '-c', placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }],
+      ['sh', '-c', placeScript, 'sh', folder, './${partName(name)}', './$name', switch (how) { Placing.isNew => 'new', Placing.replace => '', Placing.into => 'into' }, owner, mode.toRadixString(8)],
       user: '0', timeout: const Duration(minutes: 5));
   final why = run.err.isEmpty ? '' : '\n${run.err}';
   switch (run.code) {
