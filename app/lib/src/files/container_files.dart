@@ -136,26 +136,44 @@ class Stage {
   int get gid => int.parse(id.split(' ')[3]);
 }
 
-const _which = r'''
+/// Goes into the folder `$2` in `$1` and makes sure that it is one of root
+/// which nobody else can enter: then a program of the container can swap
+/// nothing in there. On an ordinary disk anything else is refused.
+///
+/// Some disks do not keep that. Which one it is says the kernel, not the
+/// folder, or somebody could pretend: `$disk` is "plain" for a USB stick or a
+/// Windows share, which know no rights at all, and "far" for NFS and FUSE,
+/// which may turn root into somebody else. It is empty for a safe folder.
+const _go = r'''
 umask 077
-which_one() { set -- $(ls -di .) $(ls -ldn .); echo "$1 $3 $5 $6"; }
-''';
-
-const _makeStage = '$_which' r'''
-cd -- "$1" && mkdir -m 700 "./$2" && cd "./$2" && which_one
-''';
-
-/// Goes into the folder of the upload and makes sure that it is the one that
-/// was made. Nobody but root can enter it, so a program of the container can
-/// swap nothing in there. Only a disk that knows no rights, such as a USB
-/// stick or a network share, does not keep them; `$safe` is empty then.
-const _enter = '$_which' r'''
+go() {
+  top=$(pwd -P)
+  top=${top%/}
+  cd "./$1" || exit 50
+  [ "$(pwd -P)" = "$top/$1" ] || exit 50
+  set -- $(ls -di .) $(ls -ldn .)
+  id="$1 $3 $5 $6"
+  case "$3 $5" in drwx--[-S]---*' 0') disk=; return ;; esac
+  case $(stat -f -c %t . 2>/dev/null) in
+    4d44 | 2011bab0 | 5346544e | 7366746e | ff534d42 | fe534d42 | 517b | 1021997) disk=plain ;;
+    6969 | 65735546) disk=far ;;
+    *) exit 50 ;;
+  esac
+}
 cd -- "$1" || exit 47
-top=$(pwd -P)
-top=${top%/}
-cd "./$2" || exit 50
-[ "$(pwd -P)" = "$top/$2" ] && [ "$(which_one)" = "$3" ] || exit 50
-case ${3#* } in drwx--[-S]---*' 0 '*) safe=1 ;; *) safe= ;; esac
+''';
+
+@visibleForTesting
+const stageScript = '$_go' r'''
+mkdir -m 700 "./$2" || exit 50
+go "$2"
+echo "$id"
+''';
+
+/// Into the folder that was made, and no other of that name.
+const _enter = '$_go' r'''
+go "$2"
+[ "$id" = "$3" ] || exit 50
 ''';
 
 /// Puts the part in the place of `$4`. Until then what was there is
@@ -168,20 +186,25 @@ case ${3#* } in drwx--[-S]---*' 0 '*) safe=1 ;; *) safe= ;; esac
 @visibleForTesting
 const placeScript = '$_enter' r'''
 t=../$4
+f=/proc/$$/fd
 [ -d "$t" ] && exit 48
 [ -f part ] && [ ! -L part ] || exit 50
 if [ "$5" = new ] && { [ -e "$t" ] || [ -L "$t" ]; }; then exit 49; fi
-if [ "$5" != into ] || [ -z "$safe" ]; then
-  { chmod "$7" part && { [ "$6" = 0:0 ] || chown -h "$6" part; } || [ -z "$safe" ]; } 2>/dev/null &&
-    mv -f part "$t" 2>/dev/null && { rmdir "../$2"; exit 0; }
+exec 3< part
+[ -f $f/3 ] && [ "$(readlink $f/3)" = "$top/$2/part" ] || exit 50
+if [ "$disk" = plain ]; then
+  mv -f part "$t" && { rmdir "../$2"; exit 0; }
+  exit 50
 fi
-[ -n "$safe" ] && [ -f "$t" ] && [ ! -L "$t" ] || exit 50
-f=/proc/$$/fd/4
+if [ "$5" != into ]; then
+  chmod "$7" $f/3 && { [ "$6" = 0:0 ] || chown "$6" $f/3; } && mv -f part "$t" && { rmdir "../$2"; exit 0; }
+fi 2>/dev/null
+[ -z "$disk" ] && [ -f "$t" ] && [ ! -L "$t" ] || exit 50
 exec 4<> "$t"
-[ -f $f ] && [ "$(readlink $f)" = "$top/$4" ] || exit 50
-(set -C; cat < $f > old) || exit 50
-if cat < part > $f; then rm -f part old; rmdir "../$2"; exit 0; fi
-if cat < old > $f; then exit 50; fi
+[ -f $f/4 ] && [ "$(readlink $f/4)" = "$top/$4" ] || exit 50
+(set -C; cat < $f/4 > old) || exit 50
+if cat < $f/3 > $f/4; then rm -f part old; rmdir "../$2"; exit 0; fi
+if cat < old > $f/4; then exit 50; fi
 exit 51
 ''';
 
@@ -208,7 +231,7 @@ Future<({List<int> out, String err, int code})> _script(DockerApiClient client, 
 Future<Stage> makeStage(DockerApiClient client, String containerId, String folder) async {
   final random = Random.secure();
   final name = '.upload-${[for (var i = 0; i < 8; i++) random.nextInt(16).toRadixString(16)].join()}';
-  final run = await _script(client, containerId, _makeStage, [folder, name]);
+  final run = await _script(client, containerId, stageScript, [folder, name]);
   final id = utf8.decode(run.out, allowMalformed: true).trim();
   if (run.code != 0 || !RegExp(r'^\d+ \S+ \d+ \d+$').hasMatch(id)) {
     throw FileProblem('Nothing can be put into this folder${run.err.isEmpty ? '.' : ': ${run.err}'}');

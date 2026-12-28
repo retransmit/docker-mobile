@@ -219,7 +219,7 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
           'the folder by one of root that is open': 'mv $at /open/away; mkdir $at; chmod 777 $at; ln -s /root/guarded $at/old; mv /open/theirs $at/part',
         };
         for (final MapEntry(key: what, value: swap) in swaps.entries) {
-          for (final before in ['cd "./\$2"', 't=../', 'exec 4<', 'cat < \$f']) {
+          for (final before in ['go "\$2"', 't=../', 'exec 3<', 'exec 4<', '(set -C; cat < \$f']) {
             await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
 rm -rf /open /root/part /root/old; echo guarded > /root/guarded; chmod 600 /root/guarded
 mkdir -m 777 /open; echo guarded > /open/conf; mkdir -m 700 $at; echo mine > $at/part; chmod 600 /open/conf $at/part
@@ -242,6 +242,17 @@ echo evil > /open/theirs; chown 1234 /open/theirs; chmod 666 /open/theirs
               expect(await docker(['exec', '-u', '0', name, 'cat', '/open/conf']), isNot(contains('evil')), reason: why);
             }
           }
+        }
+
+        // The same while the folder is being made: then there is no upload.
+        for (final MapEntry(key: what, value: swap) in swaps.entries.where((s) => s.key.startsWith('the folder'))) {
+          await docker(['exec', '-i', '-u', '0', name, 'sh', '-s'], input: '''
+rm -rf /open; mkdir -m 777 /open; echo evil > /open/theirs; chown 1234 /open/theirs
+''');
+          final script = stageScript.replaceFirst('go "\$2"', '$swap\ngo "\$2"');
+          expect(script, isNot(stageScript));
+          final run = await client.runCommand(name, ['sh', '-c', script, 'sh', '/open', '.upload-x'], user: '0');
+          expect((run.code, run.out.length), (50, 0), reason: what);
         }
 
         // Without any special right of root it works all the same.

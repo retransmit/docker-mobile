@@ -74,7 +74,7 @@ class FilesDaemon extends FakeTransport {
       files['${cmd[4]}/${cmd[5]}'] = null;
       return _frame(utf8.encode('77 drwx------ 0 0\n'));
     }
-    if (cmd[2].contains('which_one)') && cmd[6] != '77 drwx------ 0 0') throw StateError('another folder');
+    if (cmd[2].contains('= "\$3" ]') && cmd[6] != '77 drwx------ 0 0') throw StateError('another folder');
     if (cmd[2].contains('rm -f part old\nrmdir')) {
       dropped++;
       files.removeWhere((path, _) => path.startsWith('${cmd[4]}/${cmd[5]}'));
