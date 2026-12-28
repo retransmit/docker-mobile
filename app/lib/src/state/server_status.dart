@@ -7,14 +7,23 @@ import '../api/models/docker_container.dart';
 import '../storage/last_seen_store.dart';
 import 'container_view.dart';
 
-typedef PortProbe = Future<bool> Function(String host, int port);
+/// Completes with whether something answers; gives up when [stop] completes.
+typedef PortProbe = Future<bool> Function(String host, int port, Future<void> stop);
 
 const kReachTimeout = Duration(seconds: 3);
 
 /// Opens [port] and closes it again. Nothing is sent: no token, key or password.
-Future<bool> opensPort(String host, int port) async {
+Future<bool> opensPort(String host, int port, Future<void> stop) async {
   try {
-    (await Socket.connect(host, port, timeout: kReachTimeout)).destroy();
+    var stopped = false;
+    ConnectionTask<Socket>? task;
+    unawaited(stop.then((_) {
+      stopped = true;
+      task?.cancel();
+    }));
+    task = await Socket.startConnect(host, port);
+    if (stopped) task.cancel();
+    (await task.socket).destroy();
     return true;
   } catch (_) {
     return false;
@@ -28,14 +37,18 @@ final portProbeProvider = Provider<PortProbe>((ref) => opensPort);
 /// there or about being let in.
 final reachProvider = FutureProvider.autoDispose.family<bool, (String, int)>((ref, address) {
   final answer = Completer<bool>();
+  final stop = Completer<void>();
+  late final Timer timer;
   void settle(bool answers) {
+    timer.cancel();
+    if (!stop.isCompleted) stop.complete();
     if (!answer.isCompleted) answer.complete(answers);
   }
 
   // Also covers a name that takes long to look up.
-  final timer = Timer(kReachTimeout, () => settle(false));
-  ref.onDispose(timer.cancel);
-  ref.watch(portProbeProvider)(address.$1, address.$2).then(settle, onError: (_) => settle(false)).whenComplete(timer.cancel);
+  timer = Timer(kReachTimeout, () => settle(false));
+  ref.onDispose(() => settle(false));
+  ref.watch(portProbeProvider)(address.$1, address.$2, stop.future).then(settle, onError: (_) => settle(false));
   return answer.future;
 });
 

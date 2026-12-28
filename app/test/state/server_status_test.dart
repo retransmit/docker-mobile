@@ -40,6 +40,8 @@ class _BrokenStore extends InMemoryLastSeenStore {
   Future<void> put(String id, LastSeen seen) => Future.error(StateError('no storage'));
 }
 
+final _never = Completer<void>().future;
+
 void main() {
   group('opensPort', () {
     test('an open port answers, and gets not a single byte', () async {
@@ -50,7 +52,7 @@ void main() {
             s.destroy();
             closed.complete();
           }, onError: (_) => closed.complete()));
-      expect(await opensPort('127.0.0.1', server.port), isTrue);
+      expect(await opensPort('127.0.0.1', server.port, _never), isTrue);
       await closed.future.timeout(const Duration(seconds: 5));
       expect(got, isEmpty);
       await server.close();
@@ -60,8 +62,13 @@ void main() {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final port = server.port;
       await server.close();
-      expect(await opensPort('127.0.0.1', port), isFalse);
+      expect(await opensPort('127.0.0.1', port, _never), isFalse);
     });
+  });
+
+  test('stopping gives up at once', () async {
+    // An address nothing answers at, kept for documentation.
+    expect(await opensPort('192.0.2.1', 9, Future.value()).timeout(const Duration(seconds: 2)), isFalse);
   });
 
   ProviderContainer reach(PortProbe probe) {
@@ -72,7 +79,7 @@ void main() {
 
   test('a server that never replies counts as no answer after three seconds', () {
     fakeAsync((time) {
-      final container = reach((_, _) => Completer<bool>().future);
+      final container = reach((_, _, _) => Completer<bool>().future);
       container.listen(reachProvider(('h', 1)), (_, _) {});
       time.elapse(const Duration(milliseconds: 2900));
       expect(container.read(reachProvider(('h', 1))).isLoading, isTrue);
@@ -83,7 +90,7 @@ void main() {
 
   test('nothing is left waiting once the list is gone', () {
     fakeAsync((time) {
-      final container = reach((_, _) => Completer<bool>().future);
+      final container = reach((_, _, _) => Completer<bool>().future);
       final sub = container.listen(reachProvider(('h', 1)), (_, _) {});
       sub.close();
       time.flushMicrotasks();
