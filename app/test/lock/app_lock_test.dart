@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:docker_mobile/src/lock/app_lock.dart';
 import 'package:docker_mobile/src/lock/unlocker.dart';
 import 'package:docker_mobile/src/storage/lock_store.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -184,38 +183,29 @@ void main() {
     expect((lock.state.locked, lock.state.settings.on), (false, false));
   });
 
-  group('a prompt that Android drops without a word', () {
-    void later(FakeAsync time, void Function(AppLock lock, FakeUnlocker unlocker, ManualLifecycleSource lifecycle, InMemoryLockStore store) body, {bool on = true}) {
-      final unlocker = FakeUnlocker(), lifecycle = ManualLifecycleSource();
-      final store = InMemoryLockStore(LockSettings(on: on, after: Duration.zero));
-      final lock = AppLock(store: store, unlocker: unlocker, lifecycle: lifecycle, inFront: () => true);
-      time.flushMicrotasks();
-      body(lock, unlocker, lifecycle, store);
-      lock.dispose();
-    }
+  test('a prompt that Android drops without a word: Unlock can be tapped again, but not at once', () async {
+    await start(InMemoryLockStore(const LockSettings(on: true)));
+    unawaited(lock.unlock()); // a double tap while the prompt comes up
+    expect((unlocker.asked.length, unlocker.givenUp), (1, 0));
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    expect(lock.state.asking, isTrue, reason: 'one that is shown may take as long as it likes');
+    unawaited(lock.unlock());
+    expect((unlocker.asked.length, unlocker.givenUp), (2, 1));
+    await unlocker.answer(UnlockResult.unlocked);
+    expect((lock.state.locked, lock.state.asking), (false, false));
+  });
 
-    test('leaves the Unlock button usable', () => fakeAsync((time) => later(time, (lock, unlocker, _, _) {
-          expect(lock.state.asking, isTrue);
-          time.elapse(const Duration(seconds: 11));
-          expect((lock.state.asking, lock.state.locked, unlocker.givenUp), (false, true, 1));
-          lock.unlock();
-          expect(unlocker.asked, hasLength(2));
-        })));
-
-    test('does not keep the app open for ever', () => fakeAsync((time) => later(time, on: false, (lock, unlocker, lifecycle, store) {
-          store.settings = const LockSettings(on: true, after: Duration.zero);
-          lock.turnOn();
-          time.elapse(const Duration(seconds: 11));
-          expect(lock.state.asking, isFalse);
-          lock.turnOn();
-          expect(unlocker.asked, hasLength(2));
-        })));
-
-    test('one that is shown may take as long as it likes', () => fakeAsync((time) => later(time, (lock, unlocker, lifecycle, _) {
-          lifecycle.emit(AppLifecycleState.inactive); // the prompt is over the app
-          time.elapse(const Duration(minutes: 5));
-          expect((lock.state.asking, unlocker.givenUp), (true, 0));
-        })));
+  test('a dropped prompt of the setting does not keep the app open for ever', () async {
+    await open();
+    unawaited(lock.turnOff());
+    leave();
+    clock = clock.add(const Duration(hours: 1));
+    await comeBack();
+    expect(lock.state.locked, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    unawaited(lock.unlock());
+    await unlocker.answer(UnlockResult.unlocked);
+    expect((lock.state.locked, lock.state.settings.on), (false, true), reason: 'it was not the yes to switching off');
   });
 
   test('switching it on and off needs the unlock', () async {

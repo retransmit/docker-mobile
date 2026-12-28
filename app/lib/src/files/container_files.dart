@@ -127,15 +127,19 @@ String partName(String name) {
 /// Puts the part `$2` in the place of `$3`. Until then what was there is
 /// untouched. A file that is mounted by itself cannot be replaced, only
 /// written to; its old content is kept beside it until that is done.
+/// Others in the container must not read or bend what is on the way: it can
+/// be a file with passwords.
 /// `$4` is "new" when there was no such file, and "into" to keep the file
 /// with its owner and mode.
 const _placeScript = r'''
+umask 077
 cd -- "$1" || exit 47
 [ -d "$3" ] && exit 48
 if [ "$4" = new ] && { [ -e "$3" ] || [ -L "$3" ]; }; then exit 49; fi
 if [ "$4" != into ]; then mv -f -- "$2" "$3" 2>/dev/null && exit 0; fi
-[ -f "$3" ] || exit 50
-cat < "$3" > "$2.old" || { rm -f -- "$2.old"; exit 50; }
+[ -f "$3" ] && [ ! -L "$3" ] || exit 50
+rm -f -- "$2.old"
+(set -C; cat < "$3" > "$2.old") || { rm -f -- "$2.old"; exit 50; }
 if cat < "$2" > "$3"; then rm -f -- "$2" "$2.old"; exit 0; fi
 if cat < "$2.old" > "$3"; then rm -f -- "$2.old"; exit 50; fi
 exit 51

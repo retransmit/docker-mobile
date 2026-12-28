@@ -82,7 +82,6 @@ class AppLock extends StateNotifier<AppLockState> {
 
   @override
   void dispose() {
-    _silence?.cancel();
     _lifecycle.cancel();
     super.dispose();
   }
@@ -105,7 +104,6 @@ class AppLock extends StateNotifier<AppLockState> {
   void _onLifecycle(AppLifecycleState now) {
     final before = _last;
     _last = now;
-    if (now != AppLifecycleState.resumed) _silence?.cancel();
     switch (now) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         // It is hidden on the way back, too.
@@ -117,7 +115,7 @@ class AppLock extends StateNotifier<AppLockState> {
         _lockIfAwayTooLong();
       case AppLifecycleState.resumed:
         _lockIfAwayTooLong();
-        if (state.asking) return _listenForSilence();
+        if (state.asking) return;
         final ownPause = _promptedPause;
         if (_left != null && !ownPause) _askedItself = false;
         _back();
@@ -157,9 +155,9 @@ class AppLock extends StateNotifier<AppLockState> {
   }
 
   Future<void> unlock() async {
-    if (!state.locked || state.asking) return;
+    if (!state.locked || !_mayAskAgain()) return;
     final result = await _ask('Unlock Docker Mobile');
-    if (!mounted) return;
+    if (!mounted || result == UnlockResult.replaced) return;
     // Without a screen lock it cannot have been switched on with this phone
     // as it is, and nobody could ever get in again.
     if (result == UnlockResult.unlocked || result == UnlockResult.noScreenLock && _unsure) {
@@ -170,33 +168,34 @@ class AppLock extends StateNotifier<AppLockState> {
     }
   }
 
-  /// Android can drop a prompt without a word when it comes just as the app is
-  /// left. While one is shown the app is not in front of the user; if it is,
-  /// and stays so, there is none.
-  Timer? _silence;
+  /// The prompt that is open, and since when.
   Completer<UnlockResult>? _given;
-  static const _silent = Duration(seconds: 10);
+  final _sinceAsked = Stopwatch();
 
-  void _listenForSilence() {
-    _silence?.cancel();
+  /// Android can drop a prompt without a word when it comes just as the app is
+  /// left, and the app cannot see whether one is shown. But whoever can tap a
+  /// button of the app has none over it: then the old one is forgotten. Not
+  /// at once, because a prompt takes a moment to come up.
+  bool _mayAskAgain() {
     final given = _given;
-    if (given == null || _last != AppLifecycleState.resumed) return;
-    _silence = Timer(_silent, () {
-      if (given.isCompleted) return;
-      _unlocker.giveUp();
-      given.complete(UnlockResult.cancelled);
-    });
+    if (given == null) return true;
+    if (_sinceAsked.elapsed < const Duration(seconds: 2)) return false;
+    _unlocker.giveUp();
+    if (!given.isCompleted) given.complete(UnlockResult.cancelled);
+    return true;
   }
 
   Future<UnlockResult> _ask(String reason) async {
     state = state._to(asking: true);
     final given = _given = Completer<UnlockResult>();
-    _listenForSilence();
+    _sinceAsked
+      ..reset()
+      ..start();
     unawaited(_unlocker.ask(reason).then((r) {
       if (!given.isCompleted) given.complete(r);
     }));
     final result = await given.future;
-    _silence?.cancel();
+    if (!identical(_given, given)) return UnlockResult.replaced;
     _given = null;
     if (mounted) {
       state = state._to(asking: false);
@@ -208,7 +207,7 @@ class AppLock extends StateNotifier<AppLockState> {
   }
 
   static String? _why(UnlockResult result) => switch (result) {
-        UnlockResult.unlocked || UnlockResult.cancelled => null,
+        UnlockResult.unlocked || UnlockResult.cancelled || UnlockResult.replaced => null,
         UnlockResult.noScreenLock =>
           'This phone has no screen lock. Set a PIN, a pattern or a fingerprint in the settings of the phone, then come back.',
         UnlockResult.tooOften => 'Too many tries. Wait a little, or unlock the phone with its PIN first.',
@@ -219,9 +218,9 @@ class AppLock extends StateNotifier<AppLockState> {
   Future<void> turnOff() => _set(false, 'Switch off the app lock');
 
   Future<void> _set(bool on, String reason) async {
-    if (!state.known || state.locked || state.asking || state.settings.on == on) return;
+    if (!state.known || state.locked || state.settings.on == on || !_mayAskAgain()) return;
     final result = await _ask(reason);
-    if (!mounted) return;
+    if (!mounted || result == UnlockResult.replaced) return;
     if (result != UnlockResult.unlocked) {
       state = state._to(message: _why(result));
       _askItself(); // it can have locked meanwhile

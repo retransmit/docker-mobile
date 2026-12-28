@@ -194,6 +194,8 @@ void main() {
     expect(n.state!.message, allOf(contains('.old.txt.upload-part.old'), contains('/srv')));
     expect(d.commands.where((c) => c.first == 'rm'), isEmpty);
     expect(d.files['/srv/.old.txt.upload-part'], [9]);
+    await n.upload('c', '/srv', [onPhone('b.txt', [9])], replaced: {'b.txt': const FileEntry(name: 'b.txt', kind: FileKind.file)});
+    expect(d.owner['/srv/.b.txt.upload-part'], '0:0 600', reason: 'nobody else may read it on its way');
   });
 
   test('the file on the phone is closed in every case', () async {

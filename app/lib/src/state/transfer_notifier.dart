@@ -225,7 +225,8 @@ class TransferNotifier extends StateNotifier<Transfer?> {
             tar: tarOf(
               name: partName(f.name),
               size: size,
-              mode: old?.mode ?? 0x1a4,
+              // One that others may not read must not lie open meanwhile.
+              mode: old == null ? 0x1a4 : known ? old.mode! : 0x180,
               uid: old?.uid ?? 0,
               gid: old?.gid ?? 0,
               changed: DateTime.now(),

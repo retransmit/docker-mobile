@@ -13,6 +13,9 @@ enum UnlockResult {
   /// The phone wants a pause after too many wrong tries.
   tooOften,
   failed,
+
+  /// Another prompt has taken the place of this one.
+  replaced,
 }
 
 /// Asks for the unlock of the phone itself.

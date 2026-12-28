@@ -100,7 +100,7 @@ class _LockSetting extends ConsumerWidget {
           subtitle: const Text('Asks for your fingerprint, your face or the PIN of this phone. '
               'It does not help against someone who knows that PIN.'),
           value: lock.settings.on,
-          onChanged: lock.asking ? null : (on) => on ? notifier.turnOn() : notifier.turnOff(),
+          onChanged: (on) => on ? notifier.turnOn() : notifier.turnOff(),
         ),
         if (lock.message != null)
           Semantics(

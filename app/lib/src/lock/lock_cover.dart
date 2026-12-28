@@ -94,7 +94,7 @@ class _LockScreen extends ConsumerWidget {
                       ],
                       const SizedBox(height: 24),
                       FilledButton.icon(
-                        onPressed: lock.asking ? null : () => ref.read(appLockProvider.notifier).unlock(),
+                        onPressed: () => ref.read(appLockProvider.notifier).unlock(),
                         icon: const Icon(Icons.fingerprint),
                         label: const Text('Unlock'),
                       ),
