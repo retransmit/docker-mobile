@@ -75,7 +75,8 @@ late Transport agent;
 Future<StackPlan> plan(String name, String text) async {
   final file = readCompose(text, name: name, folder: _folder);
   expect(file.problems, isEmpty);
-  expect(file.needs.isEmpty, isTrue);
+  expect(file.needs.variables, anyOf(isEmpty, ['E'])); // a name without a value is left out, as by Compose
+  expect((file.needs.name, file.needs.folder, file.needs.envFiles.length), (false, false, 0));
   final client = DockerApiClient(agent);
   final made = planStack(
       file,
