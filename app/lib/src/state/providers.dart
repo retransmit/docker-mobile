@@ -86,6 +86,17 @@ final dockerClientProvider = Provider<DockerApiClient?>((ref) {
 DockerApiClient? currentClient(Ref ref) =>
     ref.read(sessionProvider.notifier).client ?? ref.read(dockerClientProvider);
 
+/// Waits until the daemon can be reached again. Null when the connection
+/// [scope] stands for has ended, so that work never goes on on another server.
+Future<DockerApiClient?> connectedClient(ProviderContainer container, int? scope) async {
+  while (container.read(connectionScopeProvider) == scope && scope != null) {
+    final client = container.read(sessionProvider.notifier).client ?? container.read(dockerClientProvider);
+    if (container.read(sessionProvider).streamsUsable && client != null) return client;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  return null;
+}
+
 /// What the data on screen belongs to: the session id while a transport is
 /// up, else null. It changes when a connection starts or ends, not when the
 /// session reconnects.

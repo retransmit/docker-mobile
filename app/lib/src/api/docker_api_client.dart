@@ -253,6 +253,17 @@ class DockerApiClient {
     return (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
   }
 
+  /// Creates a network from a request made elsewhere and returns its id.
+  Future<String> createNetworkRaw(Map<String, dynamic> body) async {
+    final resp = await _post('/networks/create', body: body);
+    if (resp.statusCode != 201) throw DockerError.fromResponse(resp.statusCode, resp.body);
+    return (jsonDecode(resp.body) as Map<String, dynamic>)['Id'] as String;
+  }
+
+  /// Creates a volume from a request made elsewhere.
+  Future<void> createVolumeRaw(Map<String, dynamic> body) async =>
+      _ensure(await _post('/volumes/create', body: body), ok: const {201});
+
   Future<void> connectNetwork(String network, String containerId, Map<String, dynamic> endpoint) async => _ensure(
       await _post('/networks/$network/connect', body: {'Container': containerId, 'EndpointConfig': endpoint}),
       ok: const {200});

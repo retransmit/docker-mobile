@@ -7,10 +7,10 @@ import '../api/ansi.dart';
 import '../api/api_version.dart';
 import '../api/docker_api_client.dart';
 import '../api/models/docker_container.dart';
-import '../api/models/pull_event.dart';
 import '../update/recreate.dart';
 import '../update/update_steps.dart';
 import 'container_actions.dart';
+import 'image_download.dart';
 import 'providers.dart';
 import 'update_check.dart';
 
@@ -242,28 +242,8 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
     final cancel = _cancel = Completer<void>();
     _show(run.to(UpdatePhase.downloading));
     final ref = withTag(run.image);
-    final colon = ref.lastIndexOf(':');
-    final layers = <String, (int, int)>{};
-    String? error;
-    final done = Completer<void>();
-    final sub = client.pullImage(ref.substring(0, colon), tag: ref.substring(colon + 1)).listen(
-      (PullEvent e) {
-        error = e.error ?? error;
-        if (e.id != null && e.total != null && e.total! > 0) layers[e.id!] = (e.current ?? 0, e.total!);
-        if (layers.isEmpty || cancel.isCompleted) return;
-        final (now, all) = layers.values.reduce((a, b) => (a.$1 + b.$1, a.$2 + b.$2));
-        _show(run.to(UpdatePhase.downloading, progress: (now / all).clamp(0, 1).toDouble()));
-      },
-      onError: (Object e) {
-        error = '$e';
-        if (!done.isCompleted) done.complete();
-      },
-      onDone: () {
-        if (!done.isCompleted) done.complete();
-      },
-    );
-    await Future.any([done.future, cancel.future]);
-    unawaited(sub.cancel());
+    final (error, _) = await downloadImage(client, ref, cancel: cancel.future,
+        progress: (part) => _show(run.to(UpdatePhase.downloading, progress: part)));
     if (cancel.isCompleted) throw _Cancelled();
     if (error != null) throw _Stop('The download failed: $error\n\nNothing was changed.');
     try {
@@ -604,18 +584,9 @@ class UpdateNotifier extends StateNotifier<UpdateRun?> {
 final updateProvider = StateNotifierProvider<UpdateNotifier, UpdateRun?>((ref) {
   final scope = ref.watch(connectionScopeProvider);
   final container = ref.container;
-  Future<DockerApiClient?> connected() async {
-    while (container.read(connectionScopeProvider) == scope && scope != null) {
-      final client = container.read(sessionProvider.notifier).client ?? container.read(dockerClientProvider);
-      if (container.read(sessionProvider).streamsUsable && client != null) return client;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    return null;
-  }
-
   return UpdateNotifier(
     client: () => currentClient(ref),
-    connected: connected,
+    connected: () => connectedClient(container, scope),
     manyEndpoints: () => compareApiVersions(container.read(sessionProvider).apiVersion ?? '0', '1.44') >= 0,
     during: (id, work) => container.read(containerActionsProvider.notifier).run(id, 'Updating...', work),
     updated: (id) => container.read(updateMarksProvider.notifier).forget(id),
