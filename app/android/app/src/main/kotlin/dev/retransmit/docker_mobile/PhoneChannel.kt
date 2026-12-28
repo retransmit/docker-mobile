@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -61,7 +62,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
             "saveAs" -> openDialog(
                 Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/octet-stream")
+                    .setType(typeOf(call.arguments as String))
                     .putExtra(Intent.EXTRA_TITLE, call.arguments as String),
                 SAVE, result,
             )
@@ -149,6 +150,11 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         work(result) { chosen.map { mapOf("uri" to it.toString(), "name" to nameOf(it)) } }
         return true
     }
+
+    /** With the wrong type Android puts a number behind the ending of a name that is taken. */
+    private fun typeOf(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
 
     private fun nameOf(uri: Uri): String {
         activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
