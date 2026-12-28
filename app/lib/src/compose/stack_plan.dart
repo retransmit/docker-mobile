@@ -209,15 +209,18 @@ const _system = [
 /// Below those, but usual and harmless.
 const _harmless = [
   '/dev/bus/usb', '/dev/serial', '/dev/dri', '/dev/input', '/dev/net/tun', '/dev/shm', '/dev/snd', '/etc/localtime', '/etc/timezone', //
-  '/lib/modules', '/run/udev', '/usr/share/zoneinfo',
+  '/usr/share/zoneinfo',
 ];
 
-bool _opensServer(String path) {
+/// These only when nothing can be written: what is in them, root loads or runs.
+const _harmlessToRead = ['/lib/modules', '/run/udev'];
+
+bool _opensServer(String path, {required bool readOnly}) {
   bool within(String folder) => path == folder || path.startsWith('$folder/');
   // One that holds such a folder is no better.
   bool holds(String folder) => path == '/' || folder.startsWith('$path/');
   if (path == '/home' || _system.any(holds) || path.split('/').contains('.ssh')) return true;
-  return _system.any(within) && !_harmless.any(within) && !path.startsWith('/dev/tty');
+  return _system.any(within) && !_harmless.any(within) && !(readOnly && _harmlessToRead.any(within)) && !path.startsWith('/dev/tty');
 }
 
 final _sockets = RegExp(r'/(docker|containerd|podman|crio|dockershim)\.sock$');
@@ -233,7 +236,7 @@ void _warn(ComposeService s, List<String> warnings) {
         'it gets the socket of Docker or another engine'
       else if (_disks.hasMatch(p.path))
         'it gets the device ${p.path}'
-      else if (_opensServer(p.path))
+      else if (_opensServer(p.path, readOnly: p.readOnly))
         'it gets the folder ${p.path}',
     for (final d in (host['Devices'] as List? ?? const []).cast<Map>())
       if (_disks.hasMatch('${d['PathOnHost']}')) 'it gets the device ${d['PathOnHost']}',
