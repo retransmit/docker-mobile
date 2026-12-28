@@ -160,7 +160,7 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
     for (final name in ['dma-e2e-files-busybox', 'dma-e2e-files-alpine', 'dma-e2e-files-debian']) {
       test('an upload takes the place of the old file only when it is whole, in $name', () async {
         const file = "-it's \"new\" ü.txt";
-        Future<void> send(List<int> content, {bool cut = false}) async {
+        Future<void> send(List<int> content, {bool cut = false, Placing how = Placing.replace}) async {
           final part = partName(file);
           Stream<List<int>> body() async* {
             yield content.sublist(0, content.length ~/ 2);
@@ -171,10 +171,15 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
           await client.writeArchive(name, '/t',
               tar: tarOf(name: part, size: content.length, content: body(), mode: 0x1a0, uid: 5, gid: 6, changed: DateTime.utc(2021)),
               length: tarLength(part, content.length));
-          await placeUpload(client, name, '/t', file);
+          await placeUpload(client, name, '/t', file, how: how);
         }
 
-        await send(utf8.encode('first'));
+        await send(utf8.encode('first'), how: Placing.isNew);
+        await expectLater(send(utf8.encode('other'), how: Placing.isNew), throwsA(isA<FileProblem>()));
+        await removePart(client, name, '/t', file);
+        expect((await readText(client, name, '/t/$file') as ShownText).text, 'first');
+        await inside(name, 'true');
+        await send(utf8.encode('into'), how: Placing.into);
         await send(utf8.encode('second!'));
         await expectLater(send(utf8.encode('third, but cut off'), cut: true), throwsA(anything));
         expect((await readText(client, name, '/t/$file') as ShownText).text, 'second!');
@@ -184,10 +189,15 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
         final e = folder.entries.singleWhere((e) => e.name == file);
         expect((e.uid, e.gid, e.mode), (5, 6, 0x1a0));
 
+        // A link gives what it leads to.
+        final linked = await wholeArchive(client.readArchive(name, await followLinks(client, name, '/t/linkdir'))).fold<int>(0, (a, b) => a + b.length);
+        final real = await wholeArchive(client.readArchive(name, '/t/sub')).fold<int>(0, (a, b) => a + b.length);
+        expect(linked, real);
+
         // Somebody made a folder of that name in the meantime.
         await client.writeArchive(name, '/t',
             tar: tarOf(name: partName('sub'), size: 1, content: Stream.value([1]), changed: DateTime.utc(2021)), length: tarLength(partName('sub'), 1));
-        await expectLater(placeUpload(client, name, '/t', 'sub'), throwsA(isA<FileProblem>()));
+        await expectLater(placeUpload(client, name, '/t', 'sub', how: Placing.replace), throwsA(isA<FileProblem>()));
         expect((await readFolder(client, name, '/t/sub')).entries, isEmpty);
       });
     }
@@ -199,9 +209,27 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
       await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
       await client.writeArchive(name, '/etc',
           tar: tarOf(name: partName('conf'), size: 3, content: Stream.value(utf8.encode('new')), changed: DateTime.utc(2021)), length: tarLength(partName('conf'), 3));
-      await placeUpload(client, name, '/etc', 'conf');
+      await placeUpload(client, name, '/etc', 'conf', how: Placing.replace);
       expect((await readText(client, name, '/etc/conf') as ShownText).text, 'new');
       expect(await docker(['run', '--rm', '-v', 'dma-e2e-one-file:/v', 'busybox:1.37', 'cat', '/v/conf']), 'new');
+      expect(await docker(['exec', name, 'ls', '-a', '/etc']), isNot(contains('upload-part')));
+    });
+
+    test('a mounted file on a full disk keeps its old content', () async {
+      const name = 'dma-e2e-full';
+      // A disk of one megabyte, almost full, with the file on it.
+      await docker(['volume', 'create', '-d', 'local', '-o', 'type=tmpfs', '-o', 'device=tmpfs', '-o', 'o=size=1m', 'dma-e2e-small']);
+      await docker(['run', '-d', '--name', '$name-keeper', '-v', 'dma-e2e-small:/v', 'busybox:1.37', 'sh', '-c',
+          'dd if=/dev/zero of=/v/fill bs=1k count=900 2>/dev/null; echo precious > /v/conf; sleep 9999']);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final at = await docker(['volume', 'inspect', '-f', '{{.Mountpoint}}', 'dma-e2e-small']);
+      await docker(['run', '-d', '--name', name, '-v', '$at/conf:/etc/conf', 'busybox:1.37', 'sleep', '9999']);
+      const size = 500 * 1024;
+      await client.writeArchive(name, '/etc',
+          tar: tarOf(name: partName('conf'), size: size, content: _bytes(size), changed: DateTime.utc(2021)), length: tarLength(partName('conf'), size));
+      await expectLater(placeUpload(client, name, '/etc', 'conf', how: Placing.replace),
+          throwsA(isA<FileProblem>().having((e) => e.message, 'message', contains('What was there is as it was')).having((e) => e.keepPart, 'keepPart', isFalse)));
+      expect((await readText(client, name, '/etc/conf') as ShownText).text, 'precious\n');
     });
 
     test('Docker does not put a file in the place of a folder', () async {
@@ -244,8 +272,9 @@ printf 'a\000b' > binary; i=0; while [ $i -lt 2100 ]; do : > many/$i; i=$((i+1))
     final info = await client.getInfo();
     final server = (memory: info.memTotal, cpus: info.ncpu);
     Future<ContainerLimits> change(ContainerLimits to) async {
-      expect(whyNotLimits(to, server), isNull);
-      await client.updateContainer(name, updateFor(from: (await detail(name)).limits, to: to, server: server));
+      final from = (await detail(name)).limits;
+      expect(whyNotLimits(from, to, server), isNull);
+      expect(await client.updateContainer(name, updateFor(from: from, to: to, server: server)), isEmpty);
       return (await detail(name)).limits;
     }
 
