@@ -54,6 +54,7 @@ dependencies:
   collection: ^1.19.1
   wakelock_plus: ^1.8.2
   yaml: ^3.1.4
+  local_auth: ^3.0.4
 
 dev_dependencies:
   flutter_test:

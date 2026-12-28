@@ -39,6 +39,8 @@
 	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>To unlock the app, if you switched the app lock on.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To scan the QR code that pairs this phone with an agent.</string>
 	<key>LSRequiresIPhoneOS</key>

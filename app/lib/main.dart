@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'src/connect/pair_flow.dart';
+import 'src/lock/lock_cover.dart';
 import 'src/state/theme_provider.dart';
 import 'src/theme/app_theme.dart';
 import 'src/ui/profiles_screen.dart';
@@ -21,7 +22,7 @@ class DockerMobileApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(themeSettingsProvider);
-    return DynamicColorBuilder(
+    return LockGuard(child: DynamicColorBuilder(
       builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
         final lightScheme = (settings.useDynamicColor && lightDynamic != null)
             ? lightDynamic.harmonized()
@@ -35,10 +36,11 @@ class DockerMobileApp extends ConsumerWidget {
           darkTheme: buildAppTheme(darkScheme),
           themeMode: settings.mode,
           navigatorKey: _navigatorKey,
-          builder: (context, child) => SessionBannerHost(navigatorKey: _navigatorKey, child: child!),
+          builder: (context, child) =>
+              LockCover(child: SessionBannerHost(navigatorKey: _navigatorKey, child: child!)),
           home: const PairLinkHost(child: ProfilesScreen()),
         );
       },
-    );
+    ));
   }
 }

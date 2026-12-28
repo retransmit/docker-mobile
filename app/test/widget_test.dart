@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:docker_mobile/main.dart';
+import 'package:docker_mobile/src/lock/app_lock.dart';
+import 'package:docker_mobile/src/storage/lock_store.dart';
 import 'package:docker_mobile/src/api/docker_error.dart';
 import 'package:docker_mobile/src/connect/pair_flow.dart';
 import 'package:docker_mobile/src/session/reconnect_policy.dart';
@@ -32,6 +34,7 @@ Future<void> _pumpApp(WidgetTester tester, {ProfileStore? profiles, List<Overrid
       overrides: [
         profileStoreProvider.overrideWithValue(profiles ?? InMemoryProfileStore()),
         settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+        lockStoreProvider.overrideWithValue(InMemoryLockStore()),
         openedLinksProvider.overrideWithValue(const Stream.empty()),
         ...overrides,
       ],
@@ -67,6 +70,7 @@ void main() {
         overrides: [
           profileStoreProvider.overrideWithValue(InMemoryProfileStore()),
           settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+          lockStoreProvider.overrideWithValue(InMemoryLockStore()),
         ],
         child: const DockerMobileApp(),
       ),

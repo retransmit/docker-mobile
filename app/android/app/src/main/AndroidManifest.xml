@@ -3,6 +3,8 @@
          this to the debug/profile manifests but NOT to the release (main) manifest, so it
          must be declared here or release builds fail every socket connect (errno=1). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- For the app lock: the fingerprint, face or PIN of the phone. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Scanning the QR code of an agent. The app works without a camera: the
          pairing code can be typed. -->
     <uses-permission android:name="android.permission.CAMERA"/>

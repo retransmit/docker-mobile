@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../lock/app_lock.dart';
+import '../lock/lock_cover.dart';
 import '../state/theme_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -69,8 +71,59 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const Divider(height: 40),
+          const _LockSetting(),
         ],
       ),
+    );
+  }
+}
+
+class _LockSetting extends ConsumerWidget {
+  const _LockSetting();
+
+  static const _delays = {0: 'At once', 1: 'After 1 minute', 5: 'After 5 minutes', 15: 'After 15 minutes'};
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lock = ref.watch(appLockProvider);
+    final notifier = ref.read(appLockProvider.notifier);
+    final theme = Theme.of(context);
+    final noShots = lock.settings.on && (ref.watch(screenshotsBlockedProvider).valueOrNull ?? false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('App lock', style: TextStyle(fontWeight: FontWeight.bold)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Lock the app'),
+          subtitle: const Text('Asks for your fingerprint, your face or the PIN of this phone. '
+              'It does not help against someone who knows that PIN.'),
+          value: lock.settings.on,
+          onChanged: lock.asking ? null : (on) => on ? notifier.turnOn() : notifier.turnOff(),
+        ),
+        if (lock.message != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(lock.message!, style: TextStyle(color: theme.colorScheme.error)),
+          ),
+        if (lock.settings.on) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int>(
+            initialValue: _delays.containsKey(lock.settings.after.inMinutes) ? lock.settings.after.inMinutes : 1,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Lock when the app was left'),
+            items: [for (final MapEntry(:key, :value) in _delays.entries) DropdownMenuItem(value: key, child: Text(value))],
+            onChanged: (minutes) => notifier.setDelay(Duration(minutes: minutes!)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'It also locks at every fresh start. In the recent apps nothing of it is shown'
+            '${noShots ? ', and on this version of Android screenshots of it are not possible' : ''}.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ],
     );
   }
 }
